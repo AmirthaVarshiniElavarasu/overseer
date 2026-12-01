@@ -1,0 +1,131 @@
+# Overseer: Team Check Guide
+
+2026-12-01
+
+## What to check
+
+Please run the checks below by end of day and record each result in the [results table](#results). Allow extra time for the first setup, which downloads about 16 GB of models.
+
+Overseer is a procurement agent that runs a 21-day simulated job on synthetic **TEST DATA**. It must survive being killed, never send twice, and never act irreversibly without a human.
+
+| Part | State |
+| --- | --- |
+| Saved state, outbox, kill and resume | Built |
+| Six synthetic vendor files | Built |
+| Approval gate and fake-approval warning | Built |
+| 21-day daily loop with planner | Built |
+| Document readers that save facts with source text | Built |
+| Trust score, clocks, shared-supplier detection, Truth Recall | Not built |
+| MCP server, 100-run War Game, dashboard | Not built |
+
+## Setup
+
+You need an invitation to the private repo [AmirthaVarshiniElavarasu/overseer](https://github.com/AmirthaVarshiniElavarasu/overseer). Accept it first. You also need Linux, Python 3, git and about 20 GB of free disk.
+
+```bash
+git clone https://github.com/AmirthaVarshiniElavarasu/overseer.git
+cd overseer
+git switch development
+bash setup.sh
+source .venv/bin/activate
+```
+
+`setup.sh` installs Ollama if missing, downloads three models, installs the Python packages, runs the tests and checks that each model replies. Model replies can take over a minute on a laptop. Run every later command from the `overseer` folder with Ollama running.
+
+## Checks
+
+Run these in order, starting from a fresh clone. `--demo` reuses saved model replies, so a run takes seconds, but Ollama must still be running.
+
+### 1. Automatic tests
+
+```bash
+pytest -q
+```
+
+**Expect:** `132 passed`, in about a minute.
+
+### 2. Run the 21-day job
+
+```bash
+python -m overseer.main --demo --seed 42 --job check-1
+```
+
+**Expect:** facts and questions listed by day, ending in `Job check-1 done. 0 actions await approval`.
+
+### 3. Run it again
+
+Repeat the command from check 2.
+
+**Expect:** only the `Job check-1 done` line. Nothing is processed or sent again.
+
+### 4. Kill it mid-run, then resume
+
+```bash
+timeout -s KILL 2.5 python -u -m overseer.main --demo --seed 42 --job check-2
+python -m overseer.main --demo --seed 42 --job check-2
+```
+
+**Expect:** the first command stops partway with `Killed`. The second finishes the job. If the first one completes, retry with a shorter time and a new job name. If it is killed before showing any day, use a longer time.
+
+### 5. Check for duplicates
+
+```bash
+python -c "import sqlite3; print(sqlite3.connect('mailbox.db').execute('select count(*), count(distinct key) from delivered').fetchone())"
+```
+
+**Expect:** `(14, 14)` after checks 2 to 4. The first number counts messages delivered, the second counts unique ones, so they must be equal.
+
+### 6. Approval gate
+
+Create a pretend purchase order and list what is waiting:
+
+```bash
+python -c "from overseer.approvals import propose; print(propose('check-1','send_po','contact@vendor-a.invalid',{'amount':50000},'po-test')['answer'])"
+python -m overseer.approve list
+```
+
+**Expect:** `Waiting for human approval` and one pending request with a short ID. Run check 5 again: still `(14, 14)`.
+
+Approve it with that ID, type `yes`, then run the job again to send it:
+
+```bash
+python -m overseer.approve approve THE_ID
+python -m overseer.main --demo --seed 42 --job check-1
+```
+
+**Expect:** check 5 now shows `(15, 15)`.
+
+### 7. Optional: real models
+
+```bash
+python -m overseer.main --seed 42 --job live-1
+```
+
+**Expect:** a run of several minutes. Replies are generated live and may differ from the demo.
+
+## Results
+
+Replace "Not run" with Pass or Fail. For a failure, paste the command output in the notes.
+
+| Check | Result | Tester | Notes |
+| --- | --- | --- | --- |
+| Setup | Not run | | |
+| 1. Automatic tests | Not run | | |
+| 2. 21-day job | Not run | | |
+| 3. Run again | Not run | | |
+| 4. Kill and resume | Not run | | |
+| 5. No duplicates | Not run | | |
+| 6. Approval gate | Not run | | |
+| 7. Real models (optional) | Not run | | |
+
+## Known limits
+
+Please don't report these as new bugs.
+
+- **Test data only:** all vendors are synthetic, and sending goes to a pretend inbox, not real email.
+- **Accuracy:** the real specialist model found all 23 planted facts, plus one extra unconfirmed delivery date. The rules were written against these same documents, so this says little about new ones.
+- **Approval:** the terminal prompt cannot prove a human typed `yes`. Anyone with access to the computer or database can get around it.
+- **Warnings:** the fake-approval warning matches set phrases, so reworded text could slip past. The approval gate is the actual protection.
+- **Demo cache:** on another machine, different library versions could change the prompts. The demo would then call the models live and run slower.
+- **Setup testing:** on 1 December, tests and checks 2 to 5 passed on a fresh copy on the development laptop, with models already installed. The full `setup.sh` has not been tried on a new machine.
+- **Approval check:** the request and list steps were run there. Typing `yes` by hand was not, though automated tests cover it.
