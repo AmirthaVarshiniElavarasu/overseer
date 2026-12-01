@@ -1,0 +1,127 @@
+"""
+overseer/db.py — SQLite state machine
+Rule 6: All state lives in overseer.db. A kill at any line is safe.
+"""
+import os
+import sqlite3
+from pathlib import Path
+
+DB_PATH = Path(__file__).parent.parent / "overseer.db"
+
+
+def get_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(os.getenv("OVERSEER_DB", str(DB_PATH)))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")  # safe concurrent reads
+    return conn
+
+
+def init_db():
+    """Create all tables if they don't exist."""
+    conn = get_conn()
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS jobs (
+            id TEXT PRIMARY KEY,
+            name TEXT,
+            status TEXT,
+            seed INTEGER,
+            created_at TEXT,
+            updated_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS plan_steps (
+            id TEXT PRIMARY KEY,
+            job_id TEXT,
+            step_number INTEGER,
+            description TEXT,
+            status TEXT,
+            result TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS events (
+            id TEXT PRIMARY KEY,
+            job_id TEXT,
+            day INTEGER,
+            event_type TEXT,
+            vendor TEXT,
+            payload TEXT,
+            processed INTEGER DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS facts (
+            id TEXT PRIMARY KEY,
+            job_id TEXT,
+            vendor TEXT,
+            doc_name TEXT,
+            field TEXT,
+            value TEXT,
+            source_text TEXT,
+            superseded_by TEXT,
+            created_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS decisions (
+            id TEXT PRIMARY KEY,
+            job_id TEXT,
+            day INTEGER,
+            description TEXT,
+            status TEXT,
+            created_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS decision_facts (
+            decision_id TEXT,
+            fact_id TEXT,
+            PRIMARY KEY (decision_id, fact_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS clocks (
+            id TEXT PRIMARY KEY,
+            job_id TEXT,
+            name TEXT,
+            vendor TEXT,
+            due_date TEXT,
+            trigger_event TEXT,
+            source_doc TEXT,
+            status TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS outbox (
+            id TEXT PRIMARY KEY,
+            job_id TEXT,
+            idempotency_key TEXT UNIQUE,
+            action_type TEXT,
+            recipient TEXT,
+            payload TEXT,
+            status TEXT,
+            created_at TEXT,
+            sent_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS approvals (
+            id TEXT PRIMARY KEY,
+            job_id TEXT,
+            action_type TEXT,
+            description TEXT,
+            payload TEXT,
+            status TEXT,
+            requested_at TEXT,
+            resolved_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS action_log (
+            id TEXT PRIMARY KEY,
+            job_id TEXT,
+            day INTEGER,
+            action TEXT,
+            detail TEXT,
+            created_at TEXT
+        );
+    """)
+    conn.commit()
+    conn.close()
+
+
+if __name__ == "__main__":
+    init_db()
+    print("overseer.db initialised")

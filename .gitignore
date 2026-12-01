@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+overseer.db*
+overseer_chroma/
+.pytest_cache/

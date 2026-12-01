@@ -1,0 +1,11 @@
+ollama
+chromadb
+pdfplumber
+python-docx
+networkx
+numpy
+python-dateutil
+pytest
+mcp
+rich
+reportlab
