@@ -9,6 +9,11 @@ import uuid
 from datetime import datetime, timezone
 
 from overseer.db import get_conn
+from overseer.policy import needs_approval
+
+
+class ApprovalRequired(Exception):
+    """Raised when a gated action is queued without going through approvals."""
 
 
 def make_key(job_id: str, action: str, recipient: str, ref: str) -> str:
@@ -17,25 +22,34 @@ def make_key(job_id: str, action: str, recipient: str, ref: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+def insert_action(conn, job_id: str, key: str, action_type: str,
+                  recipient: str, payload: dict) -> bool:
+    """Add an outbox row inside the caller's transaction. False if the key exists."""
+    # One atomic statement: the UNIQUE key decides, not a separate SELECT.
+    return conn.execute(
+        """INSERT INTO outbox
+           (id, job_id, idempotency_key, action_type, recipient, payload, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+           ON CONFLICT(idempotency_key) DO NOTHING""",
+        (str(uuid.uuid4()), job_id, key, action_type, recipient,
+         json.dumps(payload), datetime.now(timezone.utc).isoformat())
+    ).rowcount == 1
+
+
 def queue_action(job_id: str, action_type: str, recipient: str,
                  payload: dict, ref: str) -> dict:
     """
-    Queue an outbox action once. A repeated key adds nothing.
+    Queue a reversible action once. A repeated key adds nothing.
+    Gated actions raise ApprovalRequired: use approvals.propose().
     Returns: {"queued": True} or
              {"skipped": True, "reason": "already_queued" | "already_sent"}
     """
+    if needs_approval(action_type):
+        raise ApprovalRequired(action_type)
     key = make_key(job_id, action_type, recipient, ref)
     conn = get_conn()
     with conn:
-        # One atomic statement: the UNIQUE key decides, not a separate SELECT.
-        inserted = conn.execute(
-            """INSERT INTO outbox
-               (id, job_id, idempotency_key, action_type, recipient, payload, status, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
-               ON CONFLICT(idempotency_key) DO NOTHING""",
-            (str(uuid.uuid4()), job_id, key, action_type, recipient,
-             json.dumps(payload), datetime.now(timezone.utc).isoformat())
-        ).rowcount
+        inserted = insert_action(conn, job_id, key, action_type, recipient, payload)
     if inserted:
         result = {"queued": True, "key": key}
     else:
@@ -67,6 +81,35 @@ def pending_actions(job_id: str) -> list:
     return [dict(r) for r in rows]
 
 
+def _is_authorised(row: dict) -> bool:
+    """A gated row must match an approved request exactly."""
+    if not needs_approval(row["action_type"]):
+        return True
+    conn = get_conn()
+    approval = conn.execute(
+        "SELECT * FROM approvals WHERE id=? AND job_id=? AND action_type=? AND status='approved'",
+        (row["idempotency_key"], row["job_id"], row["action_type"])
+    ).fetchone()
+    conn.close()
+    if approval is None:
+        return False
+    request = json.loads(approval["payload"])
+    return (request["recipient"] == row["recipient"]
+            and request["payload"] == json.loads(row["payload"]))
+
+
+def _block(row: dict):
+    conn = get_conn()
+    with conn:
+        conn.execute("UPDATE outbox SET status='failed' WHERE id=?", (row["id"],))
+        conn.execute(
+            "INSERT INTO action_log (id, job_id, action, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+            (str(uuid.uuid4()), row["job_id"], "blocked",
+             f"{row['action_type']} to {row['recipient']}: no matching approval",
+             datetime.now(timezone.utc).isoformat()))
+    conn.close()
+
+
 def dispatch_pending(job_id: str, transport) -> int:
     """
     Send every pending action. Safe to rerun after a kill at any line:
@@ -76,6 +119,9 @@ def dispatch_pending(job_id: str, transport) -> int:
     sent = 0
     for row in pending_actions(job_id):
         key = row["idempotency_key"]
+        if not _is_authorised(row):
+            _block(row)
+            continue
         if not transport.was_delivered(key):
             transport.send(key, row["recipient"], json.loads(row["payload"]))
             sent += 1

@@ -44,8 +44,8 @@ def assert_exactly_once(mailbox):
 
 
 def test_idempotency_key_no_duplicate():
-    r1 = queue_action("job-1", "send_email", "vendor@test.invalid", {"body": "hi"}, "ref-001")
-    r2 = queue_action("job-1", "send_email", "vendor@test.invalid", {"body": "hi"}, "ref-001")
+    r1 = queue_action("job-1", "send_rfi", "vendor@test.invalid", {"body": "hi"}, "ref-001")
+    r2 = queue_action("job-1", "send_rfi", "vendor@test.invalid", {"body": "hi"}, "ref-001")
     assert r1["queued"] is True
     assert r2["skipped"] is True
     assert r2["reason"] == "already_queued"
@@ -53,16 +53,16 @@ def test_idempotency_key_no_duplicate():
 
 
 def test_sent_action_not_resent():
-    r1 = queue_action("job-2", "send_email", "vendor@test.invalid", {"n": 1}, "ref-001")
+    r1 = queue_action("job-2", "send_rfi", "vendor@test.invalid", {"n": 1}, "ref-001")
     mark_sent(r1["key"])
-    r2 = queue_action("job-2", "send_email", "vendor@test.invalid", {"n": 1}, "ref-001")
+    r2 = queue_action("job-2", "send_rfi", "vendor@test.invalid", {"n": 1}, "ref-001")
     assert r2["skipped"] is True
     assert r2["reason"] == "already_sent"
 
 
 def test_different_refs_are_different_actions():
-    r1 = queue_action("job-3", "send_email", "vendor@test.invalid", {"n": 1}, "ref-A")
-    r2 = queue_action("job-3", "send_email", "vendor@test.invalid", {"n": 1}, "ref-B")
+    r1 = queue_action("job-3", "send_rfi", "vendor@test.invalid", {"n": 1}, "ref-A")
+    r2 = queue_action("job-3", "send_rfi", "vendor@test.invalid", {"n": 1}, "ref-B")
     assert r1["queued"] and r2["queued"]
     assert r1["key"] != r2["key"]
 

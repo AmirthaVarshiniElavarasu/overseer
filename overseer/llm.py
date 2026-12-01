@@ -17,7 +17,8 @@ PLANNER_MODEL = "qwen2.5:14b"
 SPECIALIST_MODEL = "gemma4:e4b"
 EMBED_MODEL = "nomic-embed-text"
 # Rule 10: fixed seed and zero temperature for repeatable output
-OPTIONS = {"seed": int(os.getenv("OVERSEER_SEED", "42")), "temperature": 0}
+OPTIONS = {"seed": int(os.getenv("OVERSEER_SEED", "42")), "temperature": 0,
+           "num_ctx": 8192}  # large enough that documents are not cut off
 
 
 def _cache_key(model: str, prompt: str) -> str:
@@ -38,7 +39,7 @@ def _save_cache(cache: dict):
     os.replace(tmp, CACHE_FILE)
 
 
-def call_planner(prompt: str) -> str:
+def call_planner(prompt: str, json_mode: bool = False) -> str:
     """Call qwen2.5:14b. In demo mode, returns cached response."""
     key = _cache_key(PLANNER_MODEL, prompt)
     if DEMO_MODE:
@@ -50,6 +51,7 @@ def call_planner(prompt: str) -> str:
         model=PLANNER_MODEL,
         messages=[{"role": "user", "content": prompt}],
         options=OPTIONS,
+        format="json" if json_mode else None,
     )
     result = response["message"]["content"]
 
@@ -61,7 +63,7 @@ def call_planner(prompt: str) -> str:
     return result
 
 
-def call_specialist(prompt: str) -> str:
+def call_specialist(prompt: str, json_mode: bool = False) -> str:
     """Call gemma4:e4b. In demo mode, returns cached response."""
     key = _cache_key(SPECIALIST_MODEL, prompt)
     if DEMO_MODE:
@@ -73,6 +75,8 @@ def call_specialist(prompt: str) -> str:
         model=SPECIALIST_MODEL,
         messages=[{"role": "user", "content": prompt}],
         options=OPTIONS,
+        format="json" if json_mode else None,
+        think=False,  # extraction does not need reasoning, and it is much slower
     )
     result = response["message"]["content"]
 

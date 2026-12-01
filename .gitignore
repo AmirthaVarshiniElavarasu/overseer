@@ -4,3 +4,9 @@ __pycache__/
 overseer.db*
 overseer_chroma/
 .pytest_cache/
+mailbox.db*
+*.lock
+demo_cache/*.tmp
+
+# internal team planning documents
+Docs/

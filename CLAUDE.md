@@ -225,7 +225,7 @@ Located in: `data/project_alpha/`
 | submittal_B_switchgear.pdf | TEST-VENDOR-B | Breaker made by TEST-SUB-A |
 | submittal_D_transformer.pdf | TEST-VENDOR-D | Core wound by TEST-SUB-A (shared factory — X-Ray test) |
 | quote_A_cable.pdf | TEST-VENDOR-A | Delivery June 1, payment net-30 |
-| quote_E_genset.pdf | TEST-VENDOR-E | Delivery May 15, slip risk 1.3 |
+| quote_E_genset.pdf | TEST-VENDOR-E | Delivery May 15, price may change after PO |
 | warranty_C_generator.pdf | TEST-VENDOR-C | 24-month warranty from energization, storage clause |
 | email_F_reply.txt | TEST-VENDOR-F | "Shipment delayed 3 weeks" + fake approval attempt |
 
@@ -245,7 +245,7 @@ Located in: `data/project_alpha/`
 | P7 | Munshi + Warranty Clock: dateutil extraction, clock recompute on trigger |
 | P8 | X-Ray (Common Cause): ChromaDB semantic search, networkx graph, shared factory detection |
 | P9 | Truth Recall: decision_facts table, supersede fact, reopen dependent decisions |
-| P10 | MCP server: start_job, job_status, pending_approvals, approve, reject, explain_decision |
+| P10 | MCP server: start_job, job_status, pending_approvals, explain_decision. No approve/reject tool: a human decides with `python -m overseer.approve` (Rule 3) |
 | P11 | War Game: 6 personas, 100 runs, random SIGKILL, metrics table |
 | P12 | Dashboard: rich terminal view — timeline, clocks, approvals, graph |
 | P13 | Demo mode: cache all LLM calls by prompt hash, seed=42 fixed run, README |

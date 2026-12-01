@@ -1,0 +1,167 @@
+"""
+overseer/daily_loop.py — the 21-day loop (P4)
+
+Built so far: Read, fact extraction, a delivery-date check, and Act or Ask.
+Conflict checking, Map the Chain, Forecast and Watch Clocks come later.
+
+Resume safety (Rule 6): every write is either repeatable or part of one
+transaction, and each model reply is saved before it is acted on.
+"""
+import fcntl
+import json
+import os
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+from overseer import reader
+from overseer.approvals import propose
+from overseer.db import DB_PATH, get_conn
+from overseer.outbox import dispatch_pending
+from overseer.planner import build_prompt, injection_warnings, validate
+from overseer.scenario import DAYS, EVENTS
+from overseer.specialists import build_prompt as specialist_prompt
+from overseer.specialists import check_schedule, parse_reply, save_facts
+from overseer.vectors import get_collections
+
+
+class AlreadyRunning(Exception):
+    """Another process is running jobs against this database."""
+
+
+@contextmanager
+def job_lock():
+    """One runner per database. The OS releases the lock if the process is killed."""
+    path = os.getenv("OVERSEER_DB", str(DB_PATH)) + ".lock"
+    with open(path, "w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise AlreadyRunning(path) from None
+        yield
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _write(*statements):
+    """Run statements in one transaction."""
+    conn = get_conn()
+    with conn:
+        for sql, args in statements:
+            conn.execute(sql, args)
+    conn.close()
+
+
+def _query(sql, *args) -> list:
+    conn = get_conn()
+    rows = [dict(r) for r in conn.execute(sql, args)]
+    conn.close()
+    return rows
+
+
+def create_job(job_id: str, seed: int):
+    """Add the job and its scripted events. Safe to repeat."""
+    statements = [(
+        "INSERT OR IGNORE INTO jobs VALUES (?, 'Project Alpha', 'pending', ?, ?, ?)",
+        (job_id, seed, _now(), _now()))]
+    for day, vendor, doc_name, text in EVENTS:
+        statements.append((
+            "INSERT OR IGNORE INTO events (id, job_id, day, event_type, vendor, payload)"
+            " VALUES (?, ?, ?, 'document_received', ?, ?)",
+            (f"{job_id}:d{day:02d}:{vendor}", job_id, day, vendor,
+             json.dumps({"doc_name": doc_name, "text": text}))))
+    _write(*statements)
+
+
+def _load_events(job_id: str, day: int) -> list:
+    events = []
+    for row in _query("SELECT * FROM events WHERE job_id=? AND day=? ORDER BY id", job_id, day):
+        payload = json.loads(row["payload"])
+        text = payload["text"] or reader.read_text(reader.DATA / payload["doc_name"])
+        events.append({"vendor": row["vendor"], "doc_name": payload["doc_name"], "text": text})
+    return events
+
+
+def _saved_reply(row_id: str, job_id: str, description: str, model, prompt: str) -> str:
+    """Return the stored reply for this call, asking the model only if there is none."""
+    rows = _query("SELECT result FROM plan_steps WHERE id=?", row_id)
+    if rows:
+        return rows[0]["result"]
+    reply = model(prompt)
+    # step_number stays NULL: these rows are not days
+    _write(("INSERT OR IGNORE INTO plan_steps VALUES (?, ?, NULL, ?, 'saved', ?)",
+            (row_id, job_id, description, reply)))
+    return reply
+
+
+def _check_facts(job_id: str, step_id: str, event: dict, specialist, embed, collection) -> list:
+    """2. Extract facts with their source text, then check any delivery date."""
+    name = event["doc_name"]
+    reply = _saved_reply(f"{step_id}:{name}", job_id, f"Extract {name}",
+                         specialist, specialist_prompt(event))
+    result = parse_reply(reply, event)
+    save_facts(job_id, event, result["facts"], collection, embed)
+    log = [("fact", f"{name} {f['field']} = {f['value']}") for f in result["facts"]]
+    log += [("fact_refused", f"{name} {reason}") for reason in result["refused"]]
+    for fact in result["facts"]:
+        if fact["field"] == "delivery_date":
+            check = check_schedule(fact)
+            log.append(("schedule", f"{check['answer']}: {check['status']}"))
+    return log
+
+
+def _run_day(job_id: str, day: int, planner, specialist, embed, collections):
+    step_id = f"{job_id}:d{day:02d}"
+    _write(("INSERT OR IGNORE INTO plan_steps VALUES (?, ?, ?, ?, 'running', NULL)",
+            (step_id, job_id, day, f"Day {day}")))
+    events = _load_events(job_id, day)
+    log = []
+
+    if events:
+        for event in events:                                    # 1. Read
+            reader.store(collections[0], embed, job_id, event)
+        for event in events:                                    # 2. Check Facts
+            log += _check_facts(job_id, step_id, event, specialist, embed, collections[1])
+
+        raw = _query("SELECT result FROM plan_steps WHERE id=?", step_id)[0]["result"]
+        if raw is None:
+            raw = planner(build_prompt(day, events))
+            _write(("UPDATE plan_steps SET result=? WHERE id=?", (raw, step_id)))
+
+        accepted, refused = validate(raw, events)               # 6. Act or Ask
+        for p in accepted:
+            ref = f"d{day:02d}:{p['vendor']}"  # fixed by Python, so retries match
+            outcome = propose(job_id, p["action_type"], p["recipient"], p["payload"],
+                              ref, p["sources"], p["review"])
+            log.append(("proposal", f"{p['action_type']} {p['vendor']}: {outcome['status']}"))
+        log += [("warning", w) for w in injection_warnings(events)]
+        log += [("refused", reason) for reason in refused]
+
+    statements = [(
+        "INSERT OR IGNORE INTO action_log VALUES (?, ?, ?, ?, ?, ?)",
+        (f"{step_id}:{n}", job_id, day, action, detail, _now()))
+        for n, (action, detail) in enumerate(log)]
+    statements.append(("UPDATE events SET processed=1 WHERE job_id=? AND day=?", (job_id, day)))
+    statements.append(("UPDATE plan_steps SET status='done' WHERE id=?", (step_id,)))
+    _write(*statements)
+
+
+def run_job(job_id: str, planner, specialist, embed, transport, on_day=None):
+    """Run or resume a job. On a finished job this only sends newly approved actions."""
+    with job_lock():
+        collections = get_collections()
+        done = {r["step_number"] for r in _query(
+            "SELECT step_number FROM plan_steps WHERE job_id=? AND status='done'", job_id)}
+        if len(done) < DAYS:
+            _write(("UPDATE jobs SET status='running', updated_at=? WHERE id=?", (_now(), job_id)))
+        dispatch_pending(job_id, transport)
+        for day in range(1, DAYS + 1):
+            if day in done:
+                continue
+            _run_day(job_id, day, planner, specialist, embed, collections)
+            dispatch_pending(job_id, transport)
+            if on_day:
+                on_day(day)
+        _write(("UPDATE jobs SET status='done', updated_at=? WHERE id=? AND status!='done'",
+                (_now(), job_id)))
