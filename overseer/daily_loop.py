@@ -1,8 +1,8 @@
 """
 overseer/daily_loop.py — the 21-day loop (P4)
 
-Built so far: Read, fact extraction, a delivery-date check, and Act or Ask.
-Conflict checking, Map the Chain, Forecast and Watch Clocks come later.
+Built so far: Read, fact extraction, a delivery-date check, Forecast, and
+Act or Ask. Conflict checking, Map the Chain and Watch Clocks come later.
 
 Resume safety (Rule 6): every write is either repeatable or part of one
 transaction, and each model reply is saved before it is acted on.
@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from overseer import reader
 from overseer.approvals import propose
 from overseer.db import DB_PATH, get_conn
+from overseer.forecast import vendor_forecasts
 from overseer.outbox import dispatch_pending
 from overseer.planner import build_prompt, injection_warnings, validate
 from overseer.scenario import DAYS, EVENTS
@@ -128,6 +129,10 @@ def _run_day(job_id: str, day: int, planner, specialist, embed, collections):
         if raw is None:
             raw = planner(build_prompt(day, events))
             _write(("UPDATE plan_steps SET result=? WHERE id=?", (raw, step_id)))
+
+        forecasts = vendor_forecasts(job_id, day)               # 4. Forecast
+        today = {e["vendor"] for e in events}
+        log += [("forecast", f["answer"]) for f in forecasts if f["vendor"] in today]
 
         accepted, refused = validate(raw, events)               # 6. Act or Ask
         for p in accepted:

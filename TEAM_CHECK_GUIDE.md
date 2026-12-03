@@ -1,6 +1,6 @@
 # Overseer: Team Check Guide
 
-2026-12-01
+Updated 2026-12-03
 
 ## What to check
 
@@ -15,7 +15,8 @@ Overseer is a procurement agent that runs a 21-day simulated job on synthetic **
 | Approval gate and fake-approval warning | Built |
 | 21-day daily loop with planner | Built |
 | Document readers that save facts with source text | Built |
-| Trust score, clocks, shared-supplier detection, Truth Recall | Not built |
+| Trust score, question pricing, daily status | Built |
+| Clocks, shared-supplier detection, Truth Recall | Not built |
 | MCP server, 100-run War Game, dashboard | Not built |
 
 ## Setup
@@ -42,7 +43,7 @@ Run these in order, starting from a fresh clone. `--demo` reuses saved model rep
 pytest -q
 ```
 
-**Expect:** `132 passed`, in about a minute.
+**Expect:** `152 passed`, in under two minutes.
 
 ### 2. Run the 21-day job
 
@@ -103,6 +104,14 @@ python -m overseer.main --seed 42 --job live-1
 
 **Expect:** a run of several minutes. Replies are generated live and may differ from the demo.
 
+### 8. Daily status
+
+```bash
+python -m overseer.status --job check-1 --day 12
+```
+
+**Expect:** what happened that day, what is waiting for you, vendors at risk (D, F, E, A) and questions ranked by value. TEST-VENDOR-E is expected 1 day late.
+
 ## Results
 
 Replace "Not run" with Pass or Fail. For a failure, paste the command output in the notes.
@@ -117,11 +126,15 @@ Replace "Not run" with Pass or Fail. For a failure, paste the command output in 
 | 5. No duplicates | Not run | | |
 | 6. Approval gate | Not run | | |
 | 7. Real models (optional) | Not run | | |
+| 8. Daily status | Not run | | |
 
 ## Known limits
 
 Please don't report these as new bugs.
 
+- **Forecast inputs are assumed:** delay cost (INR 500,000 a day) and mitigation cost (INR 2,000,000) are made up, and the delivery history is synthetic.
+- **Lead times** are counted from the document date, though the switchgear quote counts from approval.
+- **Linked orders:** vendors B and D share a sub-supplier, but are still forecast separately.
 - **Test data only:** all vendors are synthetic, and sending goes to a pretend inbox, not real email.
 - **Accuracy:** the real specialist model found all 23 planted facts, plus one extra unconfirmed delivery date. The rules were written against these same documents, so this says little about new ones.
 - **Approval:** the terminal prompt cannot prove a human typed `yes`. Anyone with access to the computer or database can get around it.
