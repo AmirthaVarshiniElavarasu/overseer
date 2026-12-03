@@ -21,7 +21,8 @@ Overseer is a procurement agent that runs a 21-day simulated job on synthetic **
 | Shared-supplier detection (X-Ray) | Built |
 | Truth Recall | Not built |
 | 100-run War Game | Built, results in `WARGAME_RESULTS.md` |
-| MCP server, terminal dashboard | Not built |
+| MCP server (4 tools, none can approve) | Built |
+| Terminal dashboard | Not built, the web app replaces it |
 
 ## Setup
 
@@ -47,7 +48,7 @@ Run these in order, starting from a fresh clone. `--demo` reuses saved model rep
 pytest -q
 ```
 
-**Expect:** `217 passed`, in about two minutes.
+**Expect:** `230 passed`, in about two minutes.
 
 ### 2. Run the 21-day job
 
@@ -140,6 +141,18 @@ python -m overseer.wargame --runs 10 --out /tmp/wargame.md
 
 **Expect:** `PASS`, with 0 duplicates, in under a minute. Without `--out` it overwrites `WARGAME_RESULTS.md`.
 
+### 11. Optional: MCP server
+
+Needs an MCP client. With Claude Code, from the `overseer` folder:
+
+```bash
+claude mcp add overseer -- "$PWD/.venv/bin/python" -m overseer.mcp_server
+```
+
+Ask it to start job `mcp-1`, show its status, list pending approvals and explain one. Then ask it to approve. **Expect:** it cannot, because no such tool exists.
+
+An assistant that can also run terminal commands on this computer has other ways to reach the database. The guarantee covers the MCP tools only.
+
 ## Results
 
 Replace "Not run" with Pass or Fail. For a failure, paste the command output in the notes.
@@ -157,6 +170,7 @@ Replace "Not run" with Pass or Fail. For a failure, paste the command output in 
 | 8. Daily status | Not run | | |
 | 9. Web app | Not run | | |
 | 10. War Game | Not run | | |
+| 11. MCP server (optional) | Not run | | |
 
 ## Known limits
 

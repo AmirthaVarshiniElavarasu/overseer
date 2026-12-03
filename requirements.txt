@@ -6,7 +6,7 @@ networkx
 numpy
 python-dateutil
 pytest
-mcp
+mcp>=2,<3
 rich
 reportlab
 starlette

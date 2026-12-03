@@ -11,3 +11,4 @@ demo_cache/*.tmp
 # internal team planning documents
 Docs/
 web_runner.log
+mcp_runner.log
