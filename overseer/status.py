@@ -7,7 +7,7 @@ import argparse
 import json
 
 from overseer.approvals import pending_approvals
-from overseer.clocks import compute_clocks, current_energization, sim_date
+from overseer.clocks import compute_clocks, current_energization, live_warnings, sim_date
 from overseer.db import get_conn, init_db
 from overseer.forecast import (DELAY_COST_PER_DAY_INR, MITIGATION_COST_INR,
                                vendor_forecasts)
@@ -27,17 +27,19 @@ def daily_status(job_id: str, day: int = None) -> dict:
                            " WHERE job_id=? AND status='done'", (job_id,)).fetchone()[0]
     happened = [f"{r['action']}: {r['detail']}" for r in conn.execute(
         "SELECT action, detail FROM action_log WHERE job_id=? AND day=?"
-        " AND action IN ('proposal', 'warning', 'schedule', 'trigger', 'clock', 'xray') ORDER BY id", (job_id, day))]
+        " AND action IN ('proposal', 'warning', 'schedule', 'trigger', 'clock', 'xray',"
+        " 'withdrawn') ORDER BY id", (job_id, day))]
     conn.close()
 
     pending = []
     for item in pending_approvals(job_id):
         review = json.loads(item["payload"]).get("review") or {}
         pending.append({"id": item["id"][:8], "description": item["description"],
-                        "warnings": review.get("warnings", [])})
+                        "warnings": review.get("warnings", []) + live_warnings(item)})
     forecasts = vendor_forecasts(job_id, day)
     clocks = sorted(compute_clocks(job_id, day), key=lambda c: c["due_date"])
     fired = [c for c in clocks if c["status"] == "fired"]
+    unverified = [c for c in clocks if c["status"] == "unverified"]
     shared, links = analyse(job_id, day, forecasts)
     at_risk = [f for f in forecasts if f["status"] != "match"]
     return {
@@ -46,7 +48,7 @@ def daily_status(job_id: str, day: int = None) -> dict:
                    f"{len(fired)} deadlines fired"),
         "status": "needs_approval" if pending else "flag" if at_risk or fired or shared else "match",
         "confidence": min([f["confidence"] for f in forecasts], default=0.0),
-        "needs_human": bool(pending or at_risk or fired or shared),
+        "needs_human": bool(pending or at_risk or fired or unverified or shared),
         "sources": sorted({s for f in forecasts for s in f["sources"]}),
         "next_actions": ([f"python -m overseer.approve approve {p['id']}  (or reject)"
                           for p in pending]
@@ -88,6 +90,7 @@ def render(result: dict) -> str:
     lines += ["", f"Deadlines (energization {result['energization']}, today {result['date']})"]
     lines += [f"  - {c['due_date']}  {c['vendor']} {c['name']}"
               f"{'  [FIRED]' if c['status'] == 'fired' else ''}"
+              f"{'  [UNVERIFIED: ' + c['trigger_event'] + ']' if c['status'] == 'unverified' else ''}"
               for c in result["clocks"]] or ["  - none"]
     lines += ["", "Questions by value (unforecastable vendors first)"]
     for f in result["forecasts"]:

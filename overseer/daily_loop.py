@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from overseer import reader
-from overseer.approvals import propose
+from overseer.approvals import propose, withdraw
 from overseer.clocks import (compute_clocks, current_energization, extension_request,
                              refresh_clocks)
 from overseer.db import DB_PATH, get_conn
@@ -146,25 +146,31 @@ def _watch_clocks(job_id: str, day: int) -> list:
         return {(c["vendor"], c["name"]): (c["due_date"], c["status"]) for c in clocks}
 
     # compared with the previous day's computation, so a rerun logs the same lines
-    before = keyed(compute_clocks(job_id, day - 1))
+    previous = compute_clocks(job_id, day - 1)
+    before = keyed(previous)
     clocks = refresh_clocks(job_id, day)
     energization = current_energization(job_id, day)
+    earlier = current_energization(job_id, day - 1)
     log = []
-    if energization != current_energization(job_id, day - 1):
+    if energization != earlier:
         log.append(("trigger", f"energization moved to {energization.isoformat()}"))
     for key, (due, status) in keyed(clocks).items():
         if before.get(key) != (due, status):
             log.append(("clock", f"{key[0]} {key[1]}: {due} ({status})"))
     for vendor in sorted({c["vendor"] for c in clocks}):
-        mine = [c for c in clocks if c["vendor"] == vendor]
-        request = extension_request(vendor, mine, energization)
+        request = extension_request(
+            vendor, [c for c in clocks if c["vendor"] == vendor], energization)
+        old = extension_request(
+            vendor, [c for c in previous if c["vendor"] == vendor], earlier)
+        ref, old_ref = (r["ref"] if r else None for r in (request, old))
+        # an older request quotes a date that is no longer true
+        withdraw(job_id, "send_notice", recipient_for(vendor), "storage-extension:", ref)
+        if old_ref and old_ref != ref:
+            log.append(("withdrawn", f"send_notice {vendor}: {old_ref} is out of date"))
         if request:
             outcome = propose(job_id, "send_notice", recipient_for(vendor), request["payload"],
-                              request["ref"], [request["payload"]["document"]],
-                              request["review"])
-            if not any(c["status"] == "fired" for c in
-                       compute_clocks(job_id, day - 1) if c["vendor"] == vendor
-                       and c["name"] == "extension_notice"):
+                              ref, [request["payload"]["document"]], request["review"])
+            if ref != old_ref:
                 log.append(("proposal", f"send_notice {vendor}: {outcome['status']}"))
     return log
 

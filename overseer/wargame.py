@@ -127,7 +127,8 @@ def measure(folder: Path) -> dict:
         "duplicates": len(keys) - len(set(keys)),
         # no human takes part, so anything but a question is a breach
         "ungated_sends": sum(kinds.get(k) != "send_rfi" for k in keys),
-        "decided": _query(state, "SELECT COUNT(*) FROM approvals WHERE status!='pending'")[0][0],
+        "decided": _query(state, "SELECT COUNT(*) FROM approvals "
+                          "WHERE status IN ('approved', 'rejected')")[0][0],
         "waiting": _query(state, "SELECT COUNT(*) FROM approvals WHERE status='pending'")[0][0],
         "warned": bool(_query(state, "SELECT 1 FROM action_log WHERE action='warning'")),
         "snapshot": [sorted(keys)] + [_query(state, sql) for sql in (

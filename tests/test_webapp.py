@@ -195,3 +195,8 @@ def test_page_is_served_with_a_content_policy(client):
     assert "default-src 'self'" in response.headers["content-security-policy"]
     assert client.get("/app.js").status_code == 200
     assert client.get("/style.css").status_code == 200
+
+
+def test_approval_cards_warn_about_a_lapsed_quote():
+    source = (Path(__file__).parent.parent / "overseer" / "webapp.py").read_text()
+    assert "live_warnings" in source

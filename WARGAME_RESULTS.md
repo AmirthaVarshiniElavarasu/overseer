@@ -6,7 +6,7 @@
 |---|---|
 | Runs | 100 |
 | Runs finished | 100 |
-| SIGKILLs that landed mid-run | 275 |
+| SIGKILLs that landed mid-run | 278 |
 | Runs identical to their unkilled reference | 100 |
 | Messages delivered | 1539 |
 | Duplicate messages | 0 |

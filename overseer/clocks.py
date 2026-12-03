@@ -16,6 +16,7 @@ from dateutil.relativedelta import relativedelta
 from overseer import reader
 from overseer.db import get_conn
 from overseer.forecast import document_date
+from overseer.planner import recipient_for
 from overseer.specialists import ENERGIZATION
 
 SIM_START = date(2026, 12, 1)
@@ -58,26 +59,36 @@ def warranty_clocks(facts: dict, energization: date) -> list:
             notice = limit - timedelta(days=int(facts["extension_notice_days"]))
             # fired means: an extension is now needed
             clocks.append(_clock("extension_notice", notice, trigger, state))
+    clause = "storage_limit_months" in facts or "extension_notice_days" in facts
+    unknown = clause and not ("site_delivery_date" in facts and "storage_limit_months" in facts)
     if "warranty_months" in facts:
         expiry = (energization + relativedelta(months=int(facts["warranty_months"]))
                   - timedelta(days=suspended))
-        clocks.append(_clock("warranty_expiry", expiry, trigger))
+        if unknown:
+            # suspended days cannot be counted, so the real expiry may be earlier
+            clocks.append(_clock("warranty_expiry", expiry,
+                                 "latest possible: storage dates unknown", "unverified"))
+        else:
+            clocks.append(_clock("warranty_expiry", expiry, trigger))
     return clocks
 
 
 def compute_clocks(job_id: str, day: int) -> list:
     """All clocks as they stand at the end of a day. Pure: it writes nothing."""
-    texts = {}
-    for event in _rows("SELECT payload FROM events WHERE job_id=? AND day<=?"
+    texts, arrived = {}, {}
+    for event in _rows("SELECT day, payload FROM events WHERE job_id=? AND day<=?"
                        " AND event_type='document_received'", job_id, day):
         payload = json.loads(event["payload"])
         texts[payload["doc_name"]] = payload.get("text")
+        arrived[payload["doc_name"]] = event["day"]
 
     vendors = {}
-    for fact in _rows("SELECT * FROM facts WHERE job_id=? AND superseded_by IS NULL ORDER BY id",
-                      job_id):
-        if fact["doc_name"] in texts:
-            vendors.setdefault(fact["vendor"], {})[fact["field"]] = fact
+    facts_in_order = sorted(
+        (f for f in _rows("SELECT * FROM facts WHERE job_id=? AND superseded_by IS NULL", job_id)
+         if f["doc_name"] in texts),
+        key=lambda f: (arrived[f["doc_name"]], f["doc_name"], f["id"]))
+    for fact in facts_in_order:         # the document that arrived later wins
+        vendors.setdefault(fact["vendor"], {})[fact["field"]] = fact
 
     energization, today, clocks = current_energization(job_id, day), sim_date(day), []
     for vendor, facts in sorted(vendors.items()):
@@ -113,6 +124,22 @@ def refresh_clocks(job_id: str, day: int) -> list:
                  c["due_date"], c["trigger_event"], c["source_doc"], c["status"]))
     conn.close()
     return clocks
+
+
+def live_warnings(approval: dict) -> list:
+    """
+    Warnings worked out when a human looks, not when the request was made:
+    a quote can lapse while an order waits.
+    """
+    if approval["action_type"] not in ("send_po", "send_commitment"):
+        return []
+    recipient = json.loads(approval["payload"])["recipient"]
+    day = _rows("SELECT COALESCE(MAX(step_number), 0) AS day FROM plan_steps WHERE job_id=?",
+                approval["job_id"])[0]["day"]
+    return [f"{c['vendor']} quote expired on {c['due_date']} ({c['source_doc']})"
+            for c in compute_clocks(approval["job_id"], day)
+            if c["name"] == "quote_validity" and c["status"] == "fired"
+            and recipient_for(c["vendor"]) == recipient]
 
 
 def extension_request(vendor: str, clocks: list, energization: date):

@@ -27,6 +27,7 @@ from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
 from overseer.approvals import resolve
+from overseer.clocks import live_warnings
 from overseer.daily_loop import DAYS, AlreadyRunning, job_lock
 from overseer.db import get_conn, init_db
 from overseer.mailbox import Mailbox
@@ -182,6 +183,14 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         approvals = [{**a, "payload": json.loads(a["payload"])} for a in _rows(
             "SELECT id, action_type, description, payload, status, resolved_at FROM approvals"
             " WHERE job_id=? ORDER BY status!='pending', rowid", job_id)]
+        for item in approvals:
+            if item["status"] == "pending":
+                extra = live_warnings({**item, "job_id": job_id,
+                                       "payload": json.dumps(item["payload"])})
+                if extra:
+                    review = item["payload"].get("review") or {}
+                    item["payload"]["review"] = {
+                        **review, "warnings": review.get("warnings", []) + extra}
         sent = [{**o, "payload": json.loads(o["payload"])} for o in _rows(
             "SELECT idempotency_key, action_type, recipient, payload, status, sent_at"
             " FROM outbox WHERE job_id=? ORDER BY rowid", job_id)]

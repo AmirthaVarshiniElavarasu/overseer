@@ -47,7 +47,7 @@ Run these in order, starting from a fresh clone. `--demo` reuses saved model rep
 pytest -q
 ```
 
-**Expect:** `209 passed`, in about two minutes.
+**Expect:** `217 passed`, in about two minutes.
 
 ### 2. Run the 21-day job
 
@@ -160,7 +160,7 @@ Replace "Not run" with Pass or Fail. For a failure, paste the command output in 
 
 ## Known limits
 
-Please don't report these, or anything listed in `issue.md`, as new bugs.
+Please don't report these, or anything listed as open in `issue.md`, as new bugs.
 
 - **Forecast inputs are assumed:** delay cost (INR 500,000 a day) and mitigation cost (INR 2,000,000) are made up, and the delivery history is synthetic.
 - **Lead times** are counted from the document date, though the switchgear quote counts from approval.

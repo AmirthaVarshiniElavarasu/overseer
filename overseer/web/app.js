@@ -137,7 +137,8 @@ function overview(view) {
     el("p", { class: "muted" }, `Energization ${status.energization}. Simulated date ${status.date}.`),
     table(["Due", "Vendor", "Deadline", "State", "From", "Set by"],
       status.clocks.map((c) => [c.due_date, c.vendor, c.name.replaceAll("_", " "),
-        tag(c.status === "fired" ? "Action needed" : "Running", c.status === "fired" ? "bad" : "ok"),
+        c.status === "fired" ? tag("Action needed", "bad")
+          : c.status === "unverified" ? tag("Check dates", "warn") : tag("Running", "ok"),
         c.source_doc, c.trigger_event])),
     el("h2", {}, "Daily status "), el("label", {}, "Day ", dayPicker,
       el("button", { class: "plain", onclick: () => { day = null; refresh(); } }, "Latest")),

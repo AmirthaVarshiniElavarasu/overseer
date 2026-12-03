@@ -1,9 +1,10 @@
 # Known issues
 
-Found by code review on 3 December 2026 at commit 0ee3ffe. None are fixed yet.
+Found by code review on 3 December 2026 at commit 0ee3ffe. Issues 1 to 5 are fixed, with
+tests in `tests/test_issues.py`. Issues 6 to 11 are open.
 "Reproduced" means a script showed the behaviour. "Code reading" means it did not run.
 
-## Fix before submission
+## Fixed
 
 | # | Issue | Effect | Where | Evidence |
 |---|---|---|---|---|
@@ -13,7 +14,7 @@ Found by code review on 3 December 2026 at commit 0ee3ffe. None are fixed yet.
 | 4 | With no site delivery date, warranty expiry assumes no suspended days | Expiry can be shown later than it really is, with no warning | `clocks.warranty_clocks` | Reproduced |
 | 5 | A purchase order against an expired quote carries no warning | The approver is not told the quote has lapsed | `planner.validate`, approval screens | Reproduced |
 
-## Smaller
+## Open
 
 | # | Issue | Effect | Where | Evidence |
 |---|---|---|---|---|
