@@ -115,6 +115,7 @@ def vendor_forecasts(job_id: str, up_to_day: int = None) -> list:
     """
     docs = {}
     for event in _rows("SELECT day, payload FROM events WHERE job_id=?"
+                       " AND event_type='document_received'"
                        " AND (? IS NULL OR day<=?)", job_id, up_to_day, up_to_day):
         payload = json.loads(event["payload"])
         docs[payload["doc_name"]] = (event["day"], payload["text"])

@@ -4,6 +4,9 @@ A fixed script, so no random choices are made here. All content is synthetic.
 """
 DAYS = 21
 
+# Structured notices from the project itself: (day, new energization date).
+ENERGIZATION_CHANGES = [(19, "2027-07-13")]
+
 # (day, vendor, document name, inline text or None to read data/project_alpha/<name>)
 EVENTS = [
     (1, "TEST-VENDOR-B", "submittal_B_switchgear.pdf", None),

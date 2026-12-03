@@ -17,7 +17,8 @@ Overseer is a procurement agent that runs a 21-day simulated job on synthetic **
 | Document readers that save facts with source text | Built |
 | Trust score, question pricing, daily status | Built |
 | Web app on your own computer | Built |
-| Clocks, shared-supplier detection, Truth Recall | Not built |
+| Warranty and quote deadline clocks | Built |
+| Shared-supplier detection, Truth Recall | Not built |
 | MCP server, 100-run War Game, dashboard | Not built |
 
 ## Setup
@@ -44,7 +45,7 @@ Run these in order, starting from a fresh clone. `--demo` reuses saved model rep
 pytest -q
 ```
 
-**Expect:** `182 passed`, in under two minutes.
+**Expect:** `197 passed`, in about two minutes.
 
 ### 2. Run the 21-day job
 
@@ -52,7 +53,7 @@ pytest -q
 python -m overseer.main --demo --seed 42 --job check-1
 ```
 
-**Expect:** facts and questions listed by day, ending in `Job check-1 done. 0 actions await approval`.
+**Expect:** facts and questions listed by day, ending in `Job check-1 done. 1 actions await approval`. That one is a storage extension notice, created on day 19 when energization moves to 13 July.
 
 ### 3. Run it again
 
@@ -86,7 +87,7 @@ python -c "from overseer.approvals import propose; print(propose('check-1','send
 python -m overseer.approve list
 ```
 
-**Expect:** `Waiting for human approval` and one pending request with a short ID. Run check 5 again: still `(14, 14)`.
+**Expect:** `Waiting for human approval` and two pending requests: the storage extension and your purchase order. Use the ID of the `send_po` one. Run check 5 again: still `(14, 14)`.
 
 Approve it with that ID, type `yes`, then run the job again to send it:
 
@@ -153,6 +154,8 @@ Please don't report these as new bugs.
 - **Forecast inputs are assumed:** delay cost (INR 500,000 a day) and mitigation cost (INR 2,000,000) are made up, and the delivery history is synthetic.
 - **Lead times** are counted from the document date, though the switchgear quote counts from approval.
 - **Linked orders:** vendors B and D share a sub-supplier, but are still forecast separately.
+- **Clocks:** only the storage rule written in the test warranty is understood. The energization change is a scripted project notice.
+- **Risk target:** vendor spare days stay measured against 1 June, even after energization moves.
 - **Test data only:** all vendors are synthetic, and sending goes to a pretend inbox, not real email.
 - **Accuracy:** the real specialist model found all 23 planted facts, plus one extra unconfirmed delivery date. The rules were written against these same documents, so this says little about new ones.
 - **Approval:** the terminal prompt cannot prove a human typed `yes`. Anyone with access to the computer or database can get around it.
