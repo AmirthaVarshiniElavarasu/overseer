@@ -63,12 +63,38 @@ def propose(job_id: str, action_type: str, recipient: str, payload: dict,
         return _result(
             f"Ref {ref} already has a {row['status']} request with different content.",
             "flag", True, sources, ["propose the change under a new ref"])
-    if row["status"] == "pending":
+    if row["status"] == "withdrawn":
+        # needed again: back to a human. Rejected requests stay rejected.
+        conn = get_conn()
+        with conn:
+            conn.execute("UPDATE approvals SET status='pending', resolved_at=NULL"
+                         " WHERE id=? AND status='withdrawn'", (key,))
+        conn.close()
+    if row["status"] in ("pending", "withdrawn"):
         return _result(f"Waiting for human approval: {description}", "needs_approval",
                        True, sources, [f"human reviews approval {key[:8]}"])
     if row["status"] == "approved":
         return _result("Already approved and queued.", "match", False, sources)
     return _result("A human rejected this action.", "flag", True, sources)
+
+
+def withdraw(job_id: str, action_type: str, recipient: str, ref_prefix: str,
+             keep_ref: str = None):
+    """
+    Take back requests that are out of date. This only removes the chance to
+    approve: nothing is ever approved here. Safe to repeat.
+    """
+    conn = get_conn()
+    with conn:
+        for row in conn.execute(
+                "SELECT id, payload FROM approvals WHERE job_id=? AND action_type=?"
+                " AND status='pending'", (job_id, action_type)).fetchall():
+            request = json.loads(row["payload"])
+            if (request["recipient"] == recipient and request["ref"].startswith(ref_prefix)
+                    and request["ref"] != keep_ref):
+                conn.execute("UPDATE approvals SET status='withdrawn', resolved_at=?"
+                             " WHERE id=?", (_now(), row["id"]))
+    conn.close()
 
 
 def pending_approvals(job_id: str = None) -> list:

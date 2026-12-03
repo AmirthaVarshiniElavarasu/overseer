@@ -176,10 +176,10 @@ def test_cli_needs_the_word_yes(monkeypatch, typed, left):
     assert len(pending_approvals(JOB)) == left
 
 
-def test_only_the_human_cli_calls_resolve():
+def test_only_the_human_screens_call_resolve():
     callers = {p.name for p in (ROOT / "overseer").glob("*.py")
                if re.search(r"\bresolve\(", p.read_text())}
-    assert callers == {"approvals.py", "approve.py"}
+    assert callers == {"approvals.py", "approve.py", "webapp.py"}
 
 
 def propose_with_warning():

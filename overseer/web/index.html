@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overseer</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="banner">TEST DATA: all vendors are synthetic. Messages go to a pretend inbox.</div>
+
+  <form id="login" class="card login" hidden>
+    <h1>Overseer</h1>
+    <p class="muted">Procurement agent for Project Alpha</p>
+    <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Sign in</button>
+    <p class="error" id="login-error"></p>
+  </form>
+
+  <div id="app" hidden>
+    <header>
+      <strong>Overseer</strong>
+      <select id="job" aria-label="Job"></select>
+      <span id="mode" class="muted"></span>
+      <button id="signout" class="plain">Sign out</button>
+    </header>
+
+    <section class="card controls">
+      <label>Job name <input id="name" value="alpha-1" maxlength="40"></label>
+      <button id="start">Start or resume</button>
+      <button id="stop" class="danger" disabled>Kill process</button>
+      <div class="progress"><progress id="progress" max="21" value="0"></progress>
+        <span id="state" class="muted">No job selected</span></div>
+      <pre id="problem" class="error"></pre>
+    </section>
+
+    <nav id="tabs">
+      <button data-tab="overview" class="on">Overview</button>
+      <button data-tab="approvals">Approvals <span id="count" class="badge" hidden></span></button>
+      <button data-tab="messages">Messages</button>
+      <button data-tab="evidence">Evidence</button>
+      <button data-tab="activity">Activity</button>
+    </nav>
+    <main>
+      <section id="overview"></section>
+      <section id="approvals" hidden></section>
+      <section id="messages" hidden></section>
+      <section id="evidence" hidden></section>
+      <section id="activity" hidden></section>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -2,6 +2,7 @@
 overseer/reader.py — Step 1, Read: extract text, chunk it, store it in ChromaDB.
 Chunk sizes count words, as a stand-in for tokens.
 """
+from functools import lru_cache
 from pathlib import Path
 
 import pdfplumber
@@ -11,7 +12,13 @@ DATA = Path(__file__).parent.parent / "data" / "project_alpha"
 
 
 def read_text(path) -> str:
+    """Cached until the file changes: parsing a PDF is slow."""
     path = Path(path)
+    return _parse(path, path.stat().st_mtime_ns)
+
+
+@lru_cache(maxsize=256)
+def _parse(path: Path, modified: int) -> str:
     if path.suffix == ".pdf":
         with pdfplumber.open(path) as pdf:
             return "\n".join(page.extract_text() or "" for page in pdf.pages)

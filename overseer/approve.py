@@ -10,6 +10,7 @@ import json
 import sys
 
 from overseer.approvals import pending_approvals, resolve
+from overseer.clocks import live_warnings
 from overseer.db import init_db
 
 
@@ -26,7 +27,7 @@ def main(argv=None) -> int:
     if args == ["list"]:
         for item in pending:
             review = json.loads(item["payload"]).get("review") or {}
-            flag = "  [WARNING]" if review.get("warnings") else ""
+            flag = "  [WARNING]" if review.get("warnings") or live_warnings(item) else ""
             print(f"{item['id'][:8]}  {item['job_id']}  {item['description']}{flag}")
         print(f"{len(pending)} pending")
         return 0
@@ -47,7 +48,7 @@ def main(argv=None) -> int:
     # ensure_ascii shows hidden or control characters instead of obeying them
     request = json.loads(item["payload"])
     review = request.pop("review", None) or {}
-    for warning in review.get("warnings", []):
+    for warning in review.get("warnings", []) + live_warnings(item):
         print(f"WARNING: {_safe(warning)}")
     if review.get("unverified_planner_reason"):
         print("Planner's reason (model text, not verified): "

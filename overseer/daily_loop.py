@@ -1,8 +1,8 @@
 """
 overseer/daily_loop.py — the 21-day loop (P4)
 
-Built so far: Read, fact extraction, a delivery-date check, and Act or Ask.
-Conflict checking, Map the Chain, Forecast and Watch Clocks come later.
+Built so far: Read, fact extraction, Map the Chain, Forecast, Watch Clocks,
+and Act or Ask. Conflict checking between facts comes later.
 
 Resume safety (Rule 6): every write is either repeatable or part of one
 transaction, and each model reply is saved before it is acted on.
@@ -14,14 +14,19 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from overseer import reader
-from overseer.approvals import propose
+from overseer.approvals import propose, withdraw
+from overseer.clocks import (compute_clocks, current_energization, extension_request,
+                             refresh_clocks)
 from overseer.db import DB_PATH, get_conn
+from overseer.forecast import vendor_forecasts
 from overseer.outbox import dispatch_pending
-from overseer.planner import build_prompt, injection_warnings, validate
-from overseer.scenario import DAYS, EVENTS
+from overseer.planner import (build_prompt, injection_warnings, recipient_for,
+                              validate)
+from overseer.scenario import DAYS, ENERGIZATION_CHANGES, EVENTS
 from overseer.specialists import build_prompt as specialist_prompt
 from overseer.specialists import check_schedule, parse_reply, save_facts
 from overseer.vectors import get_collections
+from overseer.xray import analyse, capacity_question, find_links, build_graph, shared_suppliers
 
 
 class AlreadyRunning(Exception):
@@ -71,12 +76,19 @@ def create_job(job_id: str, seed: int):
             " VALUES (?, ?, ?, 'document_received', ?, ?)",
             (f"{job_id}:d{day:02d}:{vendor}", job_id, day, vendor,
              json.dumps({"doc_name": doc_name, "text": text}))))
+    for day, energization in ENERGIZATION_CHANGES:
+        statements.append((
+            "INSERT OR IGNORE INTO events (id, job_id, day, event_type, vendor, payload)"
+            " VALUES (?, ?, ?, 'energization_changed', 'PROJECT', ?)",
+            (f"{job_id}:d{day:02d}:energization", job_id, day,
+             json.dumps({"energization": energization}))))
     _write(*statements)
 
 
 def _load_events(job_id: str, day: int) -> list:
     events = []
-    for row in _query("SELECT * FROM events WHERE job_id=? AND day=? ORDER BY id", job_id, day):
+    for row in _query("SELECT * FROM events WHERE job_id=? AND day=?"
+                      " AND event_type='document_received' ORDER BY id", job_id, day):
         payload = json.loads(row["payload"])
         text = payload["text"] or reader.read_text(reader.DATA / payload["doc_name"])
         events.append({"vendor": row["vendor"], "doc_name": payload["doc_name"], "text": text})
@@ -111,6 +123,58 @@ def _check_facts(job_id: str, step_id: str, event: dict, specialist, embed, coll
     return log
 
 
+def _map_the_chain(job_id: str, day: int) -> list:
+    """3. Map the Chain: ask each vendor that shares a supplier about its capacity."""
+    before = shared_suppliers(build_graph(find_links(job_id, day - 1)))
+    shared, _ = analyse(job_id, day, [])
+    log = []
+    for item in shared:
+        sub, vendors = item["sub"], item["vendors"]
+        if before.get(sub) != vendors:
+            log.append(("xray", f"{sub} is shared by {', '.join(vendors)}"))
+        for vendor in vendors:
+            evidence = next(e for e in item["evidence"] if e["vendor"] == vendor)
+            # one question per vendor and supplier: the fixed ref stops repeats
+            propose(job_id, "send_rfi", recipient_for(vendor), capacity_question(sub, evidence),
+                    f"xray:{sub}", [evidence["doc_name"]])
+    return log
+
+
+def _watch_clocks(job_id: str, day: int) -> list:
+    """5. Watch Clocks: store them, report changes, and ask for an extension if needed."""
+    def keyed(clocks):
+        return {(c["vendor"], c["name"]): (c["due_date"], c["status"]) for c in clocks}
+
+    # compared with the previous day's computation, so a rerun logs the same lines
+    previous = compute_clocks(job_id, day - 1)
+    before = keyed(previous)
+    clocks = refresh_clocks(job_id, day)
+    energization = current_energization(job_id, day)
+    earlier = current_energization(job_id, day - 1)
+    log = []
+    if energization != earlier:
+        log.append(("trigger", f"energization moved to {energization.isoformat()}"))
+    for key, (due, status) in keyed(clocks).items():
+        if before.get(key) != (due, status):
+            log.append(("clock", f"{key[0]} {key[1]}: {due} ({status})"))
+    for vendor in sorted({c["vendor"] for c in clocks}):
+        request = extension_request(
+            vendor, [c for c in clocks if c["vendor"] == vendor], energization)
+        old = extension_request(
+            vendor, [c for c in previous if c["vendor"] == vendor], earlier)
+        ref, old_ref = (r["ref"] if r else None for r in (request, old))
+        # an older request quotes a date that is no longer true
+        withdraw(job_id, "send_notice", recipient_for(vendor), "storage-extension:", ref)
+        if old_ref and old_ref != ref:
+            log.append(("withdrawn", f"send_notice {vendor}: {old_ref} is out of date"))
+        if request:
+            outcome = propose(job_id, "send_notice", recipient_for(vendor), request["payload"],
+                              ref, [request["payload"]["document"]], request["review"])
+            if ref != old_ref:
+                log.append(("proposal", f"send_notice {vendor}: {outcome['status']}"))
+    return log
+
+
 def _run_day(job_id: str, day: int, planner, specialist, embed, collections):
     step_id = f"{job_id}:d{day:02d}"
     _write(("INSERT OR IGNORE INTO plan_steps VALUES (?, ?, ?, ?, 'running', NULL)",
@@ -129,6 +193,10 @@ def _run_day(job_id: str, day: int, planner, specialist, embed, collections):
             raw = planner(build_prompt(day, events))
             _write(("UPDATE plan_steps SET result=? WHERE id=?", (raw, step_id)))
 
+        forecasts = vendor_forecasts(job_id, day)               # 4. Forecast
+        today = {e["vendor"] for e in events}
+        log += [("forecast", f["answer"]) for f in forecasts if f["vendor"] in today]
+
         accepted, refused = validate(raw, events)               # 6. Act or Ask
         for p in accepted:
             ref = f"d{day:02d}:{p['vendor']}"  # fixed by Python, so retries match
@@ -137,6 +205,9 @@ def _run_day(job_id: str, day: int, planner, specialist, embed, collections):
             log.append(("proposal", f"{p['action_type']} {p['vendor']}: {outcome['status']}"))
         log += [("warning", w) for w in injection_warnings(events)]
         log += [("refused", reason) for reason in refused]
+
+    log += _map_the_chain(job_id, day)
+    log += _watch_clocks(job_id, day)
 
     statements = [(
         "INSERT OR IGNORE INTO action_log VALUES (?, ?, ?, ?, ?, ?)",
