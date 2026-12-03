@@ -9,3 +9,6 @@ pytest
 mcp
 rich
 reportlab
+starlette
+uvicorn
+httpx

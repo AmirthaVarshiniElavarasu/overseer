@@ -16,6 +16,7 @@ Overseer is a procurement agent that runs a 21-day simulated job on synthetic **
 | 21-day daily loop with planner | Built |
 | Document readers that save facts with source text | Built |
 | Trust score, question pricing, daily status | Built |
+| Web app on your own computer | Built |
 | Clocks, shared-supplier detection, Truth Recall | Not built |
 | MCP server, 100-run War Game, dashboard | Not built |
 
@@ -43,7 +44,7 @@ Run these in order, starting from a fresh clone. `--demo` reuses saved model rep
 pytest -q
 ```
 
-**Expect:** `152 passed`, in under two minutes.
+**Expect:** `182 passed`, in under two minutes.
 
 ### 2. Run the 21-day job
 
@@ -112,6 +113,22 @@ python -m overseer.status --job check-1 --day 12
 
 **Expect:** what happened that day, what is waiting for you, vendors at risk (D, F, E, A) and questions ranked by value. TEST-VENDOR-E is expected 1 day late.
 
+### 9. Web app
+
+```bash
+pip install -r requirements.txt
+python -m overseer.webapp
+```
+
+Open the address it prints and sign in with the printed password.
+
+1. Enter a new job name and press **Start or resume**.
+2. After a few days, press **Kill process**. **Expect:** progress stops partway.
+3. Press **Start or resume** again. **Expect:** it finishes, and **duplicates** stays 0.
+4. To try approval, run the purchase order command from check 6 with your job name, reload the page and open **Approvals**.
+
+It works only on the computer running it. The sign-in is demo-level protection, not real user accounts.
+
 ## Results
 
 Replace "Not run" with Pass or Fail. For a failure, paste the command output in the notes.
@@ -127,6 +144,7 @@ Replace "Not run" with Pass or Fail. For a failure, paste the command output in 
 | 6. Approval gate | Not run | | |
 | 7. Real models (optional) | Not run | | |
 | 8. Daily status | Not run | | |
+| 9. Web app | Not run | | |
 
 ## Known limits
 

@@ -1,7 +1,7 @@
 """
 Run or resume the 21-day simulation.
 
-    python -m overseer.main [--demo] [--seed 42] [--job NAME]
+    python -m overseer.main [--demo] [--seed 42] [--job NAME] [--pace SECONDS]
 """
 import argparse
 import os
@@ -16,6 +16,8 @@ def main(argv=None):
     parser.add_argument("--demo", action="store_true", help="cache model replies")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--job")
+    parser.add_argument("--pace", type=float, default=0.0,
+                        help="pause this many seconds after each day, for presentations")
     args = parser.parse_args(argv)
 
     # llm reads these when imported
@@ -42,11 +44,12 @@ def main(argv=None):
         print(f"Day {day:2d}  {time.time() - clock[0]:6.1f}s", flush=True)
         for line in lines:
             print(f"        {line['action']}: {line['detail']}", flush=True)
+        time.sleep(args.pace)
         clock[0] = time.time()
 
     run_job(job_id, lambda p: llm.call_planner(p, json_mode=True),
             lambda p: llm.call_specialist(p, json_mode=True), llm.embed,
-            Mailbox(ROOT / "mailbox.db"), on_day=report)
+            Mailbox(os.getenv("OVERSEER_MAILBOX", ROOT / "mailbox.db")), on_day=report)
     waiting = len(pending_approvals(job_id))
     print(f"Job {job_id} done. {waiting} actions await approval: python -m overseer.approve list")
 
