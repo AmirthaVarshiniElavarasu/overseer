@@ -16,6 +16,7 @@ let job = null;
 let day = null;
 let timer = null;
 let lastView = "";
+const IDLE_MS = 4000;
 
 async function call(path, body) {
   const options = body === undefined ? {} : {
@@ -50,6 +51,8 @@ async function showApp() {
 function fillJobs(jobs) {
   const names = jobs.map((j) => j.id);
   if (job && !names.includes(job)) names.unshift(job);
+  // leave an unchanged list alone, or an open drop-down would close
+  if (names.join() === [...$("job").options].map((o) => o.value).join()) return;
   $("job").replaceChildren(...names.map((n) => el("option", { value: n }, n)));
   if (job) $("job").value = job;
 }
@@ -161,9 +164,9 @@ function approvals(view) {
       el("p", {}, "Will be sent:"),
       el("pre", {}, JSON.stringify(a.payload.payload, null, 2)));
     if (a.status !== "pending") return card;
-    const name = el("input", { placeholder: "Your name", maxlength: 60 });
-    const password = el("input", { type: "password", placeholder: "Password" });
-    const confirm = el("input", { placeholder: "Type yes" });
+    const name = el("input", { placeholder: "Your name", maxlength: 60, "data-key": a.id + "name" });
+    const password = el("input", { type: "password", placeholder: "Password", "data-key": a.id + "pass" });
+    const confirm = el("input", { placeholder: "Type yes", "data-key": a.id + "yes" });
     const note = el("p", { class: "error" });
     const send = (decision) => async () => {
       try {
@@ -178,6 +181,14 @@ function approvals(view) {
       el("button", { class: "danger", onclick: send("reject") }, "Reject")), note);
     return card;
   });
+  // a redraw must not lose what the person has typed into another request
+  const typed = new Map([...$("approvals").querySelectorAll("input")]
+    .map((input) => [input.dataset.key, input.value]));
+  for (const card of cards) {
+    for (const input of card.querySelectorAll("input")) {
+      input.value = typed.get(input.dataset.key) || "";
+    }
+  }
   $("approvals").replaceChildren(...(cards.length ? cards
     : [el("p", { class: "muted" }, "Nothing needs your approval.")]));
 }
@@ -223,8 +234,11 @@ async function refresh() {
       $("stop").disabled = !view.running;
     }
     again = view.running;
+    // requests and jobs can come from a terminal or another agent at any time
+    fillJobs((await call("/api/jobs")).jobs);
   } catch (error) { $("state").textContent = error.message; }
-  if (again) timer = setTimeout(refresh, 1000);
+  clearTimeout(timer);      // two refreshes in flight must not start two loops
+  if (!$("app").hidden) timer = setTimeout(refresh, again ? 1000 : IDLE_MS);
 }
 
 $("login").addEventListener("submit", async (event) => {

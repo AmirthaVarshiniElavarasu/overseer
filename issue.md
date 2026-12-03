@@ -2,6 +2,7 @@
 
 Found by code review on 3 December 2026 at commit 0ee3ffe. Issues 1 to 5 are fixed, with
 tests in `tests/test_issues.py`. Issues 6 to 11 are open.
+Issue 12, found in browser testing, is also fixed.
 "Reproduced" means a script showed the behaviour. "Code reading" means it did not run.
 
 ## Fixed
@@ -13,6 +14,7 @@ tests in `tests/test_issues.py`. Issues 6 to 11 are open.
 | 3 | The second extension request is not written to the activity log | The daily status does not mention it | `daily_loop._watch_clocks` | Reproduced |
 | 4 | With no site delivery date, warranty expiry assumes no suspended days | Expiry can be shown later than it really is, with no warning | `clocks.warranty_clocks` | Reproduced |
 | 5 | A purchase order against an expired quote carries no warning | The approver is not told the quote has lapsed | `planner.validate`, approval screens | Reproduced |
+| 12 | The app stopped refreshing once a job finished | New requests needed a page reload | `web/app.js` | Checked in browser |
 
 ## Open
 
@@ -24,7 +26,6 @@ tests in `tests/test_issues.py`. Issues 6 to 11 are open.
 | 9 | Demo cache key ignores the seed and model options | `--seed` changes nothing in demo mode | `llm._cache_key` | Code reading |
 | 10 | If sending raises an error, the job stays "running" | A terminal run shows a traceback and no failed state | `daily_loop.run_job` | Code reading |
 | 11 | An approval given just after a running job's last send waits for the next run | Approved message is not sent until rerun | `webapp.decide` | Code reading |
-| 12 | The app stops refreshing once a job is finished | A request added from a terminal or another agent does not appear until the page is reloaded | `web/app.js` `refresh` | Reproduced in browser, 3 December |
 
 ## Gaps (not bugs, but judges may notice)
 
