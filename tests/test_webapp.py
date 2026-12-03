@@ -184,7 +184,7 @@ def test_start_stop_and_one_runner_at_a_time(client, monkeypatch):
 def test_page_loads_nothing_from_the_internet_and_never_writes_html():
     web = ROOT / "overseer" / "web"
     for path in web.iterdir():
-        text = path.read_text()
+        text = path.read_text().replace("http://www.w3.org/2000/svg", "")
         assert not re.search(r"https?://", text), path.name
         assert "innerHTML" not in text and "insertAdjacentHTML" not in text, path.name
 

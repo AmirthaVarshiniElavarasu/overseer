@@ -57,7 +57,7 @@ def test_full_run(temp_state):
     assert all(source for *_, source in snap["facts"])
     assert all(processed == 1 for _, processed in snap["events"])
     n = rows("SELECT COUNT(*) FROM events WHERE event_type='document_received'")[0][0]
-    assert len(snap["delivered"]) == n        # only the RFIs left the building
+    assert len(snap["delivered"]) == n + 2    # only RFIs, two about the shared supplier
     assert len(snap["approvals"]) == n + 1    # every PO, and the storage extension
     assert snap["clocks"]
     assert snap["chunks"]

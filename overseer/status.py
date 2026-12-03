@@ -11,6 +11,7 @@ from overseer.clocks import compute_clocks, current_energization, sim_date
 from overseer.db import get_conn, init_db
 from overseer.forecast import (DELAY_COST_PER_DAY_INR, MITIGATION_COST_INR,
                                vendor_forecasts)
+from overseer.xray import DISRUPTION_DAYS, DISRUPTION_PROBABILITY, analyse
 
 
 def daily_status(job_id: str, day: int = None) -> dict:
@@ -26,7 +27,7 @@ def daily_status(job_id: str, day: int = None) -> dict:
                            " WHERE job_id=? AND status='done'", (job_id,)).fetchone()[0]
     happened = [f"{r['action']}: {r['detail']}" for r in conn.execute(
         "SELECT action, detail FROM action_log WHERE job_id=? AND day=?"
-        " AND action IN ('proposal', 'warning', 'schedule', 'trigger', 'clock') ORDER BY id", (job_id, day))]
+        " AND action IN ('proposal', 'warning', 'schedule', 'trigger', 'clock', 'xray') ORDER BY id", (job_id, day))]
     conn.close()
 
     pending = []
@@ -37,20 +38,22 @@ def daily_status(job_id: str, day: int = None) -> dict:
     forecasts = vendor_forecasts(job_id, day)
     clocks = sorted(compute_clocks(job_id, day), key=lambda c: c["due_date"])
     fired = [c for c in clocks if c["status"] == "fired"]
+    shared, links = analyse(job_id, day, forecasts)
     at_risk = [f for f in forecasts if f["status"] != "match"]
     return {
         "answer": (f"Day {day} ({job['status']}): {len(happened)} updates, "
                    f"{len(pending)} waiting for you, {len(at_risk)} vendors at risk, "
                    f"{len(fired)} deadlines fired"),
-        "status": "needs_approval" if pending else "flag" if at_risk or fired else "match",
+        "status": "needs_approval" if pending else "flag" if at_risk or fired or shared else "match",
         "confidence": min([f["confidence"] for f in forecasts], default=0.0),
-        "needs_human": bool(pending or at_risk or fired),
+        "needs_human": bool(pending or at_risk or fired or shared),
         "sources": sorted({s for f in forecasts for s in f["sources"]}),
         "next_actions": ([f"python -m overseer.approve approve {p['id']}  (or reject)"
                           for p in pending]
                          + [f"{f['vendor']}: {a}" for f in at_risk for a in f["next_actions"]]),
         "day": day, "happened": happened, "pending_approvals": pending,
         "at_risk": at_risk, "forecasts": forecasts, "clocks": clocks,
+        "shared_suppliers": shared, "supply_links": links,
         "date": sim_date(max(day, 1)).isoformat(),
         "energization": current_energization(job_id, day).isoformat(),
     }
@@ -69,6 +72,19 @@ def render(result: dict) -> str:
         lines.append("  - nothing")
     lines += ["", "At risk (measured against the original 1 June 2027 target)"]
     lines += [f"  - {f['answer']}" for f in result["at_risk"]] or ["  - nothing"]
+    lines += ["", "Shared suppliers"]
+    for s in result["shared_suppliers"]:
+        lines.append(f"  - {s['sub']}: {', '.join(s['vendors'])}")
+        if s["late_days_if_disrupted"] is not None:
+            lines.append(f"      if it stops: {s['late_days_if_disrupted']} days late; "
+                         f"asking is worth INR {s['question_value_inr']:,}")
+        lines += [f"      no forecast for {v}" for v in s["unforecastable"]]
+        lines += [f"      {e['doc_name']}: \"{e['source_text']}\"" for e in s["evidence"]]
+    if result["shared_suppliers"]:
+        lines.append(f"  ASSUMED: a stoppage lasts {DISRUPTION_DAYS} days, "
+                     f"{DISRUPTION_PROBABILITY:.0%} chance")
+    else:
+        lines.append("  - none found")
     lines += ["", f"Deadlines (energization {result['energization']}, today {result['date']})"]
     lines += [f"  - {c['due_date']}  {c['vendor']} {c['name']}"
               f"{'  [FIRED]' if c['status'] == 'fired' else ''}"

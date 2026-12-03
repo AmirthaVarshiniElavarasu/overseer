@@ -68,6 +68,45 @@ function tile(label, value, kind = "") {
   return el("div", { class: "card tile " + kind }, el("b", {}, String(value)), el("span", {}, label));
 }
 
+function svg(tag, attrs, text) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  if (text) node.textContent = text;
+  return node;
+}
+
+// Vendors on the left, the companies they depend on to the right.
+function supplyMap(links, shared) {
+  if (!links.length) return el("p", { class: "muted" }, "No sub-suppliers named yet.");
+  const hot = new Set(shared.map((s) => s.sub));
+  const vendors = [...new Set(links.map((l) => l.vendor))].sort();
+  const subs = [...new Set(links.map((l) => l.sub))].sort();
+  const height = Math.max(vendors.length, subs.length) * 48 + 12;
+  const y = (list, name) => (list.indexOf(name) + 0.5) * (height / list.length);
+  const root = svg("svg", { viewBox: `0 0 600 ${height}`, class: "map", role: "img",
+    "aria-label": "Map of vendors and their suppliers" });
+  for (const l of links) {
+    root.append(svg("line", { x1: 180, y1: y(vendors, l.vendor), x2: 420, y2: y(subs, l.sub),
+      class: hot.has(l.sub) ? "edge hot" : "edge" }));
+  }
+  const box = (x, cy, label, kind) => root.append(
+    svg("rect", { x, y: cy - 17, width: 170, height: 34, rx: 8, class: kind }),
+    svg("text", { x: x + 85, y: cy + 5, "text-anchor": "middle" }, label));
+  for (const v of vendors) box(10, y(vendors, v), v, "node");
+  for (const s of subs) box(420, y(subs, s), s, hot.has(s) ? "node hot" : "node");
+  return el("div", { class: "card" }, root);
+}
+
+function sharedCard(s) {
+  return el("div", { class: "card" },
+    el("p", { class: "alert" }, `${s.sub} is shared by ${s.vendors.join(" and ")}. One problem there delays both.`),
+    s.late_days_if_disrupted === null ? null : el("p", {},
+      `If it stops: ${s.late_days_if_disrupted} days late. Value of asking: ${money(s.question_value_inr)}.`),
+    s.unforecastable.length ? el("p", {}, "No delivery forecast for " + s.unforecastable.join(", ")) : null,
+    el("ul", {}, ...s.evidence.map((e) => el("li", {}, `${e.vendor}, ${e.doc_name}: "${e.source_text}"`))),
+    el("p", { class: "muted" }, "Assumed: a stoppage lasts 56 days, with a 20% chance."));
+}
+
 function overview(view) {
   const status = view.status;
   const { delivered, unique } = view.integrity;
@@ -84,6 +123,9 @@ function overview(view) {
       tile("waiting for you", pending, pending ? "warn" : ""),
       tile("messages delivered", delivered),
       tile("duplicates", delivered - unique, delivered - unique ? "bad" : "ok")),
+    el("h2", {}, "X-Ray: shared suppliers"),
+    ...status.shared_suppliers.map(sharedCard),
+    supplyMap(status.supply_links, status.shared_suppliers),
     el("h2", {}, "Vendor delivery forecast"),
     table(["Vendor", "State", "Quoted", "Expected", "Days spare", "Slip", "Value of asking"],
       status.forecasts.map((f) => [f.vendor, tag(word[f.status], risk[f.status]),

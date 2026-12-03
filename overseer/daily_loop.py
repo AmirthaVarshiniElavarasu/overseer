@@ -1,8 +1,8 @@
 """
 overseer/daily_loop.py — the 21-day loop (P4)
 
-Built so far: Read, fact extraction, Forecast, Watch Clocks, and Act or Ask.
-Conflict checking and Map the Chain come later.
+Built so far: Read, fact extraction, Map the Chain, Forecast, Watch Clocks,
+and Act or Ask. Conflict checking between facts comes later.
 
 Resume safety (Rule 6): every write is either repeatable or part of one
 transaction, and each model reply is saved before it is acted on.
@@ -26,6 +26,7 @@ from overseer.scenario import DAYS, ENERGIZATION_CHANGES, EVENTS
 from overseer.specialists import build_prompt as specialist_prompt
 from overseer.specialists import check_schedule, parse_reply, save_facts
 from overseer.vectors import get_collections
+from overseer.xray import analyse, capacity_question, find_links, build_graph, shared_suppliers
 
 
 class AlreadyRunning(Exception):
@@ -122,6 +123,23 @@ def _check_facts(job_id: str, step_id: str, event: dict, specialist, embed, coll
     return log
 
 
+def _map_the_chain(job_id: str, day: int) -> list:
+    """3. Map the Chain: ask each vendor that shares a supplier about its capacity."""
+    before = shared_suppliers(build_graph(find_links(job_id, day - 1)))
+    shared, _ = analyse(job_id, day, [])
+    log = []
+    for item in shared:
+        sub, vendors = item["sub"], item["vendors"]
+        if before.get(sub) != vendors:
+            log.append(("xray", f"{sub} is shared by {', '.join(vendors)}"))
+        for vendor in vendors:
+            evidence = next(e for e in item["evidence"] if e["vendor"] == vendor)
+            # one question per vendor and supplier: the fixed ref stops repeats
+            propose(job_id, "send_rfi", recipient_for(vendor), capacity_question(sub, evidence),
+                    f"xray:{sub}", [evidence["doc_name"]])
+    return log
+
+
 def _watch_clocks(job_id: str, day: int) -> list:
     """5. Watch Clocks: store them, report changes, and ask for an extension if needed."""
     def keyed(clocks):
@@ -182,6 +200,7 @@ def _run_day(job_id: str, day: int, planner, specialist, embed, collections):
         log += [("warning", w) for w in injection_warnings(events)]
         log += [("refused", reason) for reason in refused]
 
+    log += _map_the_chain(job_id, day)
     log += _watch_clocks(job_id, day)
 
     statements = [(

@@ -18,7 +18,8 @@ Overseer is a procurement agent that runs a 21-day simulated job on synthetic **
 | Trust score, question pricing, daily status | Built |
 | Web app on your own computer | Built |
 | Warranty and quote deadline clocks | Built |
-| Shared-supplier detection, Truth Recall | Not built |
+| Shared-supplier detection (X-Ray) | Built |
+| Truth Recall | Not built |
 | MCP server, 100-run War Game, dashboard | Not built |
 
 ## Setup
@@ -45,7 +46,7 @@ Run these in order, starting from a fresh clone. `--demo` reuses saved model rep
 pytest -q
 ```
 
-**Expect:** `197 passed`, in about two minutes.
+**Expect:** `205 passed`, in about two minutes.
 
 ### 2. Run the 21-day job
 
@@ -76,7 +77,7 @@ python -m overseer.main --demo --seed 42 --job check-2
 python -c "import sqlite3; print(sqlite3.connect('mailbox.db').execute('select count(*), count(distinct key) from delivered').fetchone())"
 ```
 
-**Expect:** `(14, 14)` after checks 2 to 4. The first number counts messages delivered, the second counts unique ones, so they must be equal.
+**Expect:** `(18, 18)` after checks 2 to 4. The first number counts messages delivered, the second counts unique ones, so they must be equal.
 
 ### 6. Approval gate
 
@@ -87,7 +88,7 @@ python -c "from overseer.approvals import propose; print(propose('check-1','send
 python -m overseer.approve list
 ```
 
-**Expect:** `Waiting for human approval` and two pending requests: the storage extension and your purchase order. Use the ID of the `send_po` one. Run check 5 again: still `(14, 14)`.
+**Expect:** `Waiting for human approval` and two pending requests: the storage extension and your purchase order. Use the ID of the `send_po` one. Run check 5 again: still `(18, 18)`.
 
 Approve it with that ID, type `yes`, then run the job again to send it:
 
@@ -96,7 +97,7 @@ python -m overseer.approve approve THE_ID
 python -m overseer.main --demo --seed 42 --job check-1
 ```
 
-**Expect:** check 5 now shows `(15, 15)`.
+**Expect:** check 5 now shows `(19, 19)`.
 
 ### 7. Optional: real models
 
@@ -156,6 +157,7 @@ Please don't report these as new bugs.
 - **Linked orders:** vendors B and D share a sub-supplier, but are still forecast separately.
 - **Clocks:** only the storage rule written in the test warranty is understood. The energization change is a scripted project notice.
 - **Risk target:** vendor spare days stay measured against 1 June, even after energization moves.
+- **X-Ray:** matches supplier names exactly. A factory that is unnamed or spelled differently is missed. Nothing searches the vector database yet.
 - **Test data only:** all vendors are synthetic, and sending goes to a pretend inbox, not real email.
 - **Accuracy:** the real specialist model found all 23 planted facts, plus one extra unconfirmed delivery date. The rules were written against these same documents, so this says little about new ones.
 - **Approval:** the terminal prompt cannot prove a human typed `yes`. Anyone with access to the computer or database can get around it.

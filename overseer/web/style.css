@@ -35,3 +35,6 @@ th { color: var(--muted); font-weight: 600; font-size: 13px; }
 pre { white-space: pre-wrap; word-break: break-word; background: var(--bg); padding: 10px; border-radius: 7px; }
 pre:empty { display: none; }
 .decide { display: flex; gap: 8px; flex-wrap: wrap; }
+.map { width: 100%; max-width: 720px; display: block; margin: 0 auto; font-size: 13px; }
+.map .edge { stroke: var(--line); stroke-width: 2; } .map .edge.hot { stroke: var(--bad); stroke-width: 3; }
+.map .node { fill: var(--bg); stroke: var(--line); } .map .node.hot { fill: #fdecea; stroke: var(--bad); }
