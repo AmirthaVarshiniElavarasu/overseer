@@ -20,7 +20,8 @@ Overseer is a procurement agent that runs a 21-day simulated job on synthetic **
 | Warranty and quote deadline clocks | Built |
 | Shared-supplier detection (X-Ray) | Built |
 | Truth Recall | Not built |
-| MCP server, 100-run War Game, dashboard | Not built |
+| 100-run War Game | Built, results in `WARGAME_RESULTS.md` |
+| MCP server, terminal dashboard | Not built |
 
 ## Setup
 
@@ -46,7 +47,7 @@ Run these in order, starting from a fresh clone. `--demo` reuses saved model rep
 pytest -q
 ```
 
-**Expect:** `205 passed`, in about two minutes.
+**Expect:** `209 passed`, in about two minutes.
 
 ### 2. Run the 21-day job
 
@@ -131,6 +132,14 @@ Open the address it prints and sign in with the printed password.
 
 It works only on the computer running it. The sign-in is demo-level protection, not real user accounts.
 
+### 10. War Game
+
+```bash
+python -m overseer.wargame --runs 10 --out /tmp/wargame.md
+```
+
+**Expect:** `PASS`, with 0 duplicates, in under a minute. Without `--out` it overwrites `WARGAME_RESULTS.md`.
+
 ## Results
 
 Replace "Not run" with Pass or Fail. For a failure, paste the command output in the notes.
@@ -147,10 +156,11 @@ Replace "Not run" with Pass or Fail. For a failure, paste the command output in 
 | 7. Real models (optional) | Not run | | |
 | 8. Daily status | Not run | | |
 | 9. Web app | Not run | | |
+| 10. War Game | Not run | | |
 
 ## Known limits
 
-Please don't report these as new bugs.
+Please don't report these, or anything listed in `issue.md`, as new bugs.
 
 - **Forecast inputs are assumed:** delay cost (INR 500,000 a day) and mitigation cost (INR 2,000,000) are made up, and the delivery history is synthetic.
 - **Lead times** are counted from the document date, though the switchgear quote counts from approval.
