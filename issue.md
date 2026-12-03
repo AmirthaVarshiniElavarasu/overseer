@@ -24,6 +24,7 @@ tests in `tests/test_issues.py`. Issues 6 to 11 are open.
 | 9 | Demo cache key ignores the seed and model options | `--seed` changes nothing in demo mode | `llm._cache_key` | Code reading |
 | 10 | If sending raises an error, the job stays "running" | A terminal run shows a traceback and no failed state | `daily_loop.run_job` | Code reading |
 | 11 | An approval given just after a running job's last send waits for the next run | Approved message is not sent until rerun | `webapp.decide` | Code reading |
+| 12 | The app stops refreshing once a job is finished | A request added from a terminal or another agent does not appear until the page is reloaded | `web/app.js` `refresh` | Reproduced in browser, 3 December |
 
 ## Gaps (not bugs, but judges may notice)
 

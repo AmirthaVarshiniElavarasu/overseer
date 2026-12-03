@@ -90,7 +90,7 @@ python -c "from overseer.approvals import propose; print(propose('check-1','send
 python -m overseer.approve list
 ```
 
-**Expect:** `Waiting for human approval` and two pending requests: the storage extension and your purchase order. Use the ID of the `send_po` one. Run check 5 again: still `(18, 18)`.
+**Expect:** `Waiting for human approval` and three pending requests: a storage extension for each of `check-1` and `check-2`, and your purchase order. Use the ID of the `send_po` one. Run check 5 again: still `(18, 18)`.
 
 Approve it with that ID, type `yes`, then run the job again to send it:
 
