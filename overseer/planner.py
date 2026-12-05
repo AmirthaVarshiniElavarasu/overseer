@@ -2,7 +2,20 @@
 overseer/planner.py — the planner reads and proposes; Python checks (Rules 1, 2, 4, 7)
 """
 import json
+import os
 import re
+from pathlib import Path
+
+_VENDORS_FILE = Path(os.getenv("OVERSEER_VENDORS", str(Path(__file__).parent.parent / "data" / "vendors.json")))
+_VENDOR_DB: dict = {}
+
+
+def _load_vendor_db() -> dict:
+    global _VENDOR_DB
+    if not _VENDOR_DB and _VENDORS_FILE.exists():
+        with open(_VENDORS_FILE) as fh:
+            _VENDOR_DB = json.load(fh)
+    return _VENDOR_DB
 
 # What the planner may ask for. "approve" is not an action it can propose.
 ACTIONS = ("send_rfi", "send_po", "send_notice", "send_commitment", "pay_fee")
@@ -33,7 +46,10 @@ SUSPICIOUS = (
 
 
 def recipient_for(vendor: str) -> str:
-    """Python picks the address. Nothing from a document or the model is used."""
+    """Python picks the address from vendors.json; falls back to a generated address."""
+    db = _load_vendor_db()
+    if vendor in db and db[vendor].get("email"):
+        return db[vendor]["email"]
     return f"contact@vendor-{vendor[-1].lower()}.invalid"
 
 

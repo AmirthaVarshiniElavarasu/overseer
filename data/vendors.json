@@ -1,0 +1,8 @@
+{
+  "TEST-VENDOR-A": {"email": "contact@vendor-a.invalid", "name": "TEST-VENDOR-A"},
+  "TEST-VENDOR-B": {"email": "contact@vendor-b.invalid", "name": "TEST-VENDOR-B"},
+  "TEST-VENDOR-C": {"email": "contact@vendor-c.invalid", "name": "TEST-VENDOR-C"},
+  "TEST-VENDOR-D": {"email": "contact@vendor-d.invalid", "name": "TEST-VENDOR-D"},
+  "TEST-VENDOR-E": {"email": "contact@vendor-e.invalid", "name": "TEST-VENDOR-E"},
+  "TEST-VENDOR-F": {"email": "contact@vendor-f.invalid", "name": "TEST-VENDOR-F"}
+}

@@ -14,9 +14,9 @@ import numpy as np
 
 from overseer import reader
 from overseer.db import get_conn
-from overseer.specialists import DATE, ENERGIZATION, LOW_FLOAT_DAYS, MONTHS
+from overseer.specialists import DATE, ENERGIZATION, LOW_FLOAT_DAYS, MONTHS, _parse_date
 
-HISTORY = Path(__file__).parent.parent / "data" / "delivery_history.csv"
+HISTORY = Path(os.getenv("OVERSEER_HISTORY", str(Path(__file__).parent.parent / "data" / "delivery_history.csv")))
 DELAY_COST_PER_DAY_INR = int(os.getenv("OVERSEER_DELAY_COST", "500000"))
 MITIGATION_COST_INR = int(os.getenv("OVERSEER_MITIGATION_COST", "2000000"))
 DELIVERY_FIELDS = ("delivery_date", "site_delivery_date", "lead_time_weeks")
@@ -49,13 +49,14 @@ def value_of_information(late_days, day_cost: int, mitigation_cost: int) -> int:
 
 
 def document_date(text: str):
-    """The 'Date: 9 November 2026' line. Case matters: 'Delivery date:' is not it."""
+    """The 'Date: ...' line at the top of a document. 'Delivery date:' is not it."""
     for line in text.splitlines():
-        before, marker, after = line.partition("Date: ")
-        found = DATE.match(after) if marker else None
-        if found:
-            day, month, year = found.groups()
-            return date(int(year), MONTHS.index(month.lower()) + 1, int(day))
+        _, marker, after = line.partition("Date: ")
+        if not marker:
+            continue
+        parsed = _parse_date(after.strip())
+        if parsed:
+            return date.fromisoformat(parsed)
     return None
 
 

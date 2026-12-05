@@ -17,9 +17,9 @@ from overseer import reader
 from overseer.db import get_conn
 from overseer.forecast import document_date
 from overseer.planner import recipient_for
-from overseer.specialists import ENERGIZATION
+from overseer.specialists import ENERGIZATION, _env_date
 
-SIM_START = date(2026, 12, 1)
+SIM_START = _env_date("OVERSEER_SIM_START", date(2026, 12, 1))
 WARNING_CLOCKS = ("quote_validity", "extension_notice")
 
 

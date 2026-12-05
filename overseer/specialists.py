@@ -7,12 +7,22 @@ A value offered by the model is ignored.
 """
 import hashlib
 import json
+import os
 import re
 from datetime import date, datetime, timezone
 
 from overseer.db import get_conn
 
-ENERGIZATION = date(2027, 6, 1)
+
+def _env_date(var: str, default: date) -> date:
+    val = os.getenv(var, "")
+    try:
+        return date.fromisoformat(val) if val else default
+    except ValueError:
+        return default
+
+
+ENERGIZATION = _env_date("OVERSEER_ENERGIZATION", date(2027, 6, 1))
 LOW_FLOAT_DAYS = 30
 MAX_SOURCE = 200
 
@@ -24,7 +34,8 @@ FIELDS = {
     "quote_validity_days": ("how long the quote is valid", r"validity|valid for", "days"),
     "price_change_clause": ("a clause or notice that prices may change", r"\bprices?\b.*(revis|chang|escalat)|(revis|chang|escalat).*\bprices?\b", "text"),
     "lead_time_weeks": ("quoted lead time", r"lead time", "weeks"),
-    "sub_supplier": ("another company making or supplying a part; one entry per company", r"TEST-SUB-", "sub"),
+    "sub_supplier": ("another company making or supplying a part; one entry per company",
+                    os.getenv("OVERSEER_SUB_MUST_CONTAIN", r"TEST-SUB-"), "sub"),
     "delay_weeks": ("a reported delay", r"delay|postpone|slip", "weeks"),
     "revised_price_inr": ("a new price replacing an earlier one", r"revis|new price", "inr"),
     "site_delivery_date": ("date of delivery to site", r"deliver", "date"),
@@ -46,7 +57,66 @@ ROUTES = {"quote": "quote_reader", "submittal": "spec_checker", "email": "email_
 
 MONTHS = ("january february march april may june july august september "
           "october november december").split()
-DATE = re.compile(rf"\b(\d{{1,2}}) ({'|'.join(MONTHS)}) (\d{{4}})\b", re.I)
+# "1 June 2027" or "1st June 2027"
+_DATE_DMY  = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)? ({'|'.join(MONTHS)}) (\d{{4}})\b", re.I)
+# "June 1, 2027" or "June 1st, 2027"
+_DATE_MDY  = re.compile(rf"\b({'|'.join(MONTHS)}) (\d{{1,2}})(?:st|nd|rd|th)?,? (\d{{4}})\b", re.I)
+# "2027-06-01" (ISO)
+_DATE_ISO  = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+# "06/01/2027" (US MM/DD/YYYY) or "01/06/2027" (EU DD/MM/YYYY) — resolved by order of patterns
+_DATE_SLASH = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
+# "01.06.2027" (EU DD.MM.YYYY)
+_DATE_DOT   = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
+
+
+def _try_one(matches, builder) -> str | None:
+    """Return ISO date if exactly one valid match, else None."""
+    good = []
+    for groups in matches:
+        try:
+            good.append(builder(*groups).isoformat())
+        except ValueError:
+            pass
+    return good[0] if len(good) == 1 else None
+
+
+def _parse_date(quote: str):
+    """Return exactly one valid date as ISO string, or None (ambiguous / invalid / absent)."""
+    parsed = _try_one(
+        _DATE_DMY.findall(quote),
+        lambda d, mon, y: date(int(y), MONTHS.index(mon.lower()) + 1, int(d)))
+    if parsed:
+        return parsed
+    parsed = _try_one(
+        _DATE_MDY.findall(quote),
+        lambda mon, d, y: date(int(y), MONTHS.index(mon.lower()) + 1, int(d)))
+    if parsed:
+        return parsed
+    parsed = _try_one(
+        _DATE_ISO.findall(quote),
+        lambda y, mo, d: date(int(y), int(mo), int(d)))
+    if parsed:
+        return parsed
+    parsed = _try_one(
+        _DATE_DOT.findall(quote),
+        lambda d, mo, y: date(int(y), int(mo), int(d)))
+    if parsed:
+        return parsed
+    # EU slash DD/MM/YYYY — last to avoid US ambiguity
+    return _try_one(
+        _DATE_SLASH.findall(quote),
+        lambda d, mo, y: date(int(y), int(mo), int(d)))
+
+
+def _has_date_pattern(quote: str) -> bool:
+    """True if any date-shaped token appears (even if the value is invalid)."""
+    return bool(_DATE_DMY.search(quote) or _DATE_MDY.search(quote)
+                or _DATE_ISO.search(quote) or _DATE_DOT.search(quote)
+                or _DATE_SLASH.search(quote))
+
+
+# Keep DATE exported so forecast.py can still import it for document_date()
+DATE = _DATE_DMY
 
 
 def reader_for(doc_name: str) -> str:
@@ -81,16 +151,13 @@ def _one(pattern: str, quote: str):
 def _read_value(kind: str, quote: str):
     """Return the value, or None if the quote does not give exactly one."""
     if kind in ("date", "date_or_unconfirmed"):
-        found = DATE.findall(quote)
-        if not found:
-            return "unconfirmed" if kind == "date_or_unconfirmed" else None
-        if len(found) > 1:
-            return None
-        day, month, year = found[0]
-        try:
-            return date(int(year), MONTHS.index(month.lower()) + 1, int(day)).isoformat()
-        except ValueError:
-            return None
+        parsed = _parse_date(quote)
+        if parsed:
+            return parsed
+        # "unconfirmed" only when no date-shaped token appears at all
+        if kind == "date_or_unconfirmed" and not _has_date_pattern(quote):
+            return "unconfirmed"
+        return None
     if kind == "inr":
         amount = _one(r"INR (\d[\d,]*\d)", quote)
         return amount.replace(",", "") if amount else None
@@ -98,7 +165,8 @@ def _read_value(kind: str, quote: str):
         # "6-month storage limit" names the limit; it is not the notice period in days
         return _one(rf"\b(\d+) {kind[:-1]}s?\b", quote)
     if kind == "sub":
-        return _one(r"\bTEST-SUB-[A-D]\b", quote)
+        _sub_pat = os.getenv("OVERSEER_SUB_PATTERN", r"TEST-SUB-[A-D]")
+        return _one(rf"\b(?:{_sub_pat})\b", quote)
     if kind == "after_colon":
         return quote.split(":", 1)[-1].strip().rstrip(".") or None
     return quote

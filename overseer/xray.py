@@ -7,6 +7,7 @@ Matching is exact (Rule 1): a differently spelled or unnamed factory is not
 found. Disruption length and probability are ASSUMPTIONS.
 """
 import json
+import os
 import re
 from datetime import date, timedelta
 
@@ -19,7 +20,8 @@ from overseer.forecast import (DELAY_COST_PER_DAY_INR, MITIGATION_COST_INR,
                                value_of_information)
 from overseer.specialists import ENERGIZATION
 
-SUB = re.compile(r"\bTEST-SUB-[A-D]\b")
+_SUB_RAW = os.getenv("OVERSEER_SUB_PATTERN", r"TEST-SUB-[A-D]")
+SUB = re.compile(rf"\b(?:{_SUB_RAW})\b")
 DISRUPTION_DAYS = 56
 DISRUPTION_PROBABILITY = 0.2
 
