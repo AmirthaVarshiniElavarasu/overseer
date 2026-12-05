@@ -28,10 +28,11 @@ from starlette.routing import Route
 
 from overseer.approvals import resolve
 from overseer.clocks import live_warnings
-from overseer.daily_loop import DAYS, AlreadyRunning, job_lock
+from overseer.daily_loop import DAYS, AlreadyRunning, job_lock, process_document
 from overseer.db import get_conn, init_db
 from overseer.mailbox import Mailbox
 from overseer.outbox import dispatch_pending
+from overseer import reader
 from overseer.status import daily_status
 
 ROOT = Path(__file__).parent.parent
@@ -238,6 +239,65 @@ def create_app(password: str, demo: bool = True) -> Starlette:
                 pass    # the running job sends it
         return _reply({"ok": True, "sent_now": sent_now})
 
+    _ALLOWED_EXTENSIONS = {".txt", ".pdf", ".docx"}
+
+    async def upload(request):
+        if request.headers.get("x-overseer") != "1":
+            return _error("request refused", 403)
+        if not signed_in(request):
+            return _error("sign in first", 401)
+        job_id = request.path_params["job"]
+        vendor = request.headers.get("x-upload-vendor", "").strip()
+        filename = request.headers.get("x-upload-filename", "").strip()
+        if not vendor:
+            return _error("X-Upload-Vendor header required", 400)
+        if not filename:
+            return _error("X-Upload-Filename header required", 400)
+        ext = Path(filename).suffix.lower()
+        if ext not in _ALLOWED_EXTENSIONS:
+            return _error(f"unsupported file type: {ext or '(none)'}", 400)
+        # Sanitise filename: strip path components
+        filename = Path(filename).name
+        job_rows = _rows("SELECT id FROM jobs WHERE id=?", job_id)
+        if not job_rows:
+            return _error("no such job", 404)
+
+        body = await request.body()
+        # Save to uploads/{job_id}/ — never touches the project_alpha test fixtures
+        upload_dir = ROOT / "data" / "uploads" / job_id
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        dest = upload_dir / filename
+        dest.write_bytes(body)
+        text = reader.read_text(dest)
+
+        # Assign day = max existing day + 1 (or 1 for empty jobs)
+        day_rows = _rows("SELECT MAX(day) AS d FROM events WHERE job_id=?", job_id)
+        next_day = (day_rows[0]["d"] or 0) + 1
+        event_id = f"{job_id}:upload:{filename}"
+
+        conn = get_conn()
+        with conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO events (id, job_id, day, event_type, vendor, payload)"
+                " VALUES (?, ?, ?, 'document_received', ?, ?)",
+                (event_id, job_id, next_day, vendor,
+                 json.dumps({"doc_name": filename, "text": text})))
+        conn.close()
+
+        # Process immediately (Read + CheckFacts + Truth Recall)
+        event = {"vendor": vendor, "doc_name": filename, "text": text}
+        from overseer import llm as _llm
+        if demo:
+            import os
+            os.environ.setdefault("OVERSEER_DEMO", "1")
+        facts, conflicts = process_document(
+            job_id, event,
+            specialist=lambda p: _llm.call_specialist(p, json_mode=True),
+            embed=_llm.embed, demo=demo)
+
+        return _reply({"ok": True, "event_id": event_id, "day": next_day,
+                       "facts": facts, "conflicts": conflicts})
+
     def page(name):
         async def endpoint(request):
             return FileResponse(WEB / name, headers=SECURITY_HEADERS)
@@ -253,6 +313,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         Route("/api/jobs", api(start), methods=["POST"]),
         Route("/api/jobs/{job}", api(job_view), methods=["GET"]),
         Route("/api/jobs/{job}/stop", api(stop), methods=["POST"]),
+        Route("/api/jobs/{job}/upload", upload, methods=["POST"]),
         Route("/api/approvals/{approval}", api(decide), methods=["POST"]),
     ]
     return Starlette(routes=routes, middleware=[

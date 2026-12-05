@@ -200,3 +200,78 @@ def test_page_is_served_with_a_content_policy(client):
 def test_approval_cards_warn_about_a_lapsed_quote():
     source = (Path(__file__).parent.parent / "overseer" / "webapp.py").read_text()
     assert "live_warnings" in source
+
+
+# --- upload tests ---
+
+@pytest.fixture
+def authed(client, monkeypatch):
+    # Patch llm so upload tests never call real ollama
+    import overseer.llm as _llm
+    monkeypatch.setattr(_llm, "call_specialist",
+                        lambda p, **_: fake_specialist(p))
+    monkeypatch.setattr(_llm, "embed", fake_embed)
+    login(client)
+    create_job("web-upload", seed=42)
+    return client
+
+
+def _upload(client, job_id, vendor, filename, content, content_type="text/plain"):
+    return client.post(
+        f"/api/jobs/{job_id}/upload",
+        content=content.encode() if isinstance(content, str) else content,
+        headers={"X-Overseer": "1",
+                 "X-Upload-Vendor": vendor,
+                 "X-Upload-Filename": filename,
+                 "Content-Type": content_type})
+
+
+def test_upload_requires_auth(client):
+    r = _upload(client, "web-upload", "TEST-VENDOR-A", "doc.txt", "hello")
+    assert r.status_code == 401
+
+
+def test_upload_known_job(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "quote_test.txt",
+                "Date: 1 June 2027\nTotal price: INR 5,000,000")
+    assert r.status_code == 200
+    data = r.json()
+    assert data.get("event_id")
+    assert isinstance(data.get("facts"), list)
+
+
+def test_upload_inserts_event(authed, temp_state):
+    from overseer.db import get_conn
+    _upload(authed, "web-upload", "TEST-VENDOR-A", "email_test.txt",
+            "Shipment delayed 3 weeks")
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM events WHERE job_id='web-upload' AND event_type='document_received'"
+        " AND vendor='TEST-VENDOR-A'").fetchall()
+    conn.close()
+    assert len(rows) >= 1
+
+
+def test_upload_rejects_unknown_job(authed):
+    r = _upload(authed, "no-such-job", "TEST-VENDOR-A", "doc.txt", "hello")
+    assert r.status_code == 404
+
+
+def test_upload_rejects_missing_vendor(authed):
+    r = client_upload_raw(authed, "web-upload", "", "doc.txt", "hello")
+    assert r.status_code == 400
+
+
+def client_upload_raw(client, job_id, vendor, filename, content):
+    return client.post(
+        f"/api/jobs/{job_id}/upload",
+        content=content.encode() if isinstance(content, str) else content,
+        headers={"X-Overseer": "1",
+                 "X-Upload-Vendor": vendor,
+                 "X-Upload-Filename": filename,
+                 "Content-Type": "text/plain"})
+
+
+def test_upload_rejects_bad_extension(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "file.exe", "data")
+    assert r.status_code == 400

@@ -493,6 +493,76 @@ function activity(view) {
       : emptyMsg("No activity yet."));
 }
 
+// ── UPLOAD TAB ───────────────────────────────────────────────────────────────
+
+const VENDORS = ["TEST-VENDOR-A", "TEST-VENDOR-B", "TEST-VENDOR-C",
+                 "TEST-VENDOR-D", "TEST-VENDOR-E", "TEST-VENDOR-F"];
+
+function buildUploadPanel() {
+  const vendorSel = el("select", { class: "sidebar-select" },
+    ...VENDORS.map((v) => { const o = el("option", {}, v); o.value = v; return o; }));
+  const fileIn = el("input", { type: "file", accept: ".txt,.pdf,.docx",
+                               class: "upload-file-input" });
+  const btn = el("button", { class: "btn primary sm" }, "Upload & process");
+  const resultBox = el("div", { class: "upload-result" });
+
+  btn.addEventListener("click", async () => {
+    if (!job) { toast("Start a job first.", "warn"); return; }
+    const file = fileIn.files[0];
+    if (!file) { toast("Choose a file first.", "warn"); return; }
+    btn.disabled = true;
+    btn.textContent = "Uploading…";
+    resultBox.replaceChildren();
+    try {
+      const bytes = await file.arrayBuffer();
+      const resp = await fetch("/api/jobs/" + encodeURIComponent(job) + "/upload", {
+        method: "POST",
+        headers: {
+          "X-Overseer": "1",
+          "X-Upload-Vendor": vendorSel.value,
+          "X-Upload-Filename": file.name,
+          "Content-Type": file.type || "application/octet-stream",
+        },
+        body: bytes,
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Upload failed");
+      const factsHtml = (data.facts || []).length
+        ? dataTable(["Field", "Value", "Source text"],
+            data.facts.map((f) => [f.field, f.value,
+              el("span", { class: "src-quote" }, f.source_text)]))
+        : el("p", { class: "dim small" }, "No facts extracted from this document.");
+      const conflicts = (data.conflicts || []);
+      const conflictsHtml = conflicts.length
+        ? el("div", { class: "warn-box" },
+            el("strong", {}, "Conflicts detected: "),
+            ...conflicts.map((c) =>
+              el("div", {}, c.vendor + " " + c.field + ": " + c.old.value + " → superseded")))
+        : null;
+      resultBox.replaceChildren(
+        el("p", { class: "dim small" }, "Event ID: " + data.event_id),
+        conflictsHtml || el("span", {}),
+        factsHtml);
+      toast((data.facts || []).length + " fact(s) extracted.", "ok");
+      lastView = "";
+      refresh();
+    } catch (err) { toast(err.message, "err"); }
+    finally { btn.disabled = false; btn.textContent = "Upload & process"; }
+  });
+
+  return el("div", { class: "upload-panel" },
+    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "📤"), "Upload document"),
+    el("p", { class: "dim small" }, "Send a vendor document (PDF, DOCX or TXT) for immediate fact extraction. The job must be created first."),
+    el("label", { class: "upload-row" }, el("span", {}, "Vendor"), vendorSel),
+    el("label", { class: "upload-row" }, el("span", {}, "File (.txt .pdf .docx)"), fileIn),
+    btn,
+    resultBox);
+}
+
+function initUploadTab() {
+  $("upload").replaceChildren(buildUploadPanel());
+}
+
 // ── RENDER ────────────────────────────────────────────────────────────────────
 
 function render(view) {
@@ -595,4 +665,5 @@ $("tabs").addEventListener("click", (e) => {
 
 // ── BOOT ─────────────────────────────────────────────────────────────────────
 
+initUploadTab();
 showApp().catch(showLogin);

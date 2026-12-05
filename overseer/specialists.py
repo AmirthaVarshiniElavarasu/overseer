@@ -217,24 +217,72 @@ def extract(document: dict, specialist) -> dict:
     return parse_reply(specialist(build_prompt(document)), document)
 
 
-def save_facts(job_id: str, document: dict, facts: list, collection, embed):
-    """Safe to repeat: each fact's id comes from its content."""
+def save_facts(job_id: str, document: dict, facts: list, collection, embed) -> list:
+    """
+    Persist facts. If a later fact contradicts an earlier one (same vendor + field,
+    different value), the old fact is superseded. Returns list of conflict dicts.
+
+    Kill-safe design: fact inserts are individual transactions. On resume we detect
+    whether truth_recall partially ran for each fact and complete it idempotently,
+    rather than re-running from scratch (which could detect stale/wrong conflicts).
+    """
+    from overseer.truth_recall import (check_conflict, flag_stale_approvals,
+                                       reopen_on_supersede, supersede_fact)
+    conflicts = []
     for fact in facts:
         key = [job_id, fact["doc_name"], fact["field"], fact["value"], fact["source_text"]]
         fact_id = hashlib.sha256(json.dumps(key).encode()).hexdigest()
         conn = get_conn()
         with conn:
-            conn.execute(
+            cursor = conn.execute(
                 "INSERT OR IGNORE INTO facts (id, job_id, vendor, doc_name, field, value,"
                 " source_text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (fact_id, job_id, fact["vendor"], fact["doc_name"], fact["field"],
                  fact["value"], fact["source_text"], datetime.now(timezone.utc).isoformat()))
+            newly_inserted = cursor.rowcount > 0
         conn.close()
+
         collection.upsert(
             ids=[fact_id], documents=[fact["source_text"]],
             embeddings=[embed(fact["source_text"])],
             metadatas=[{"vendor": fact["vendor"], "field": fact["field"],
                         "fact_id": fact_id, "job_id": job_id}])
+
+        if not newly_inserted:
+            # Fact already in DB from a previous (partially-killed) run.
+            # Determine how far truth_recall progressed before the kill.
+            conn2 = get_conn()
+            my_row = conn2.execute(
+                "SELECT superseded_by FROM facts WHERE id=?", (fact_id,)).fetchone()
+            # Did this fact already supersede an older fact?
+            superseded_old = [dict(r) for r in conn2.execute(
+                "SELECT * FROM facts WHERE superseded_by=?", (fact_id,)).fetchall()]
+            conn2.close()
+
+            if my_row and my_row["superseded_by"] is not None:
+                # This fact was itself superseded — it is the "old" fact, skip.
+                continue
+
+            if superseded_old:
+                # This fact already superseded others but reopen/flag may not have run.
+                for old in superseded_old:
+                    reopen_on_supersede(job_id, old["id"], fact_id)   # INSERT OR IGNORE
+                    flag_stale_approvals(job_id, fact["vendor"])       # INSERT OR IGNORE
+                    conflicts.append({"old": old, "new_id": fact_id,
+                                      "field": fact["field"], "vendor": fact["vendor"]})
+                continue
+
+            # Fall through: fact is in DB, live, no supersede yet — check_conflict
+            # may have been killed before it ran.
+
+        old = check_conflict(job_id, fact["vendor"], fact["field"], fact_id)
+        if old:
+            supersede_fact(old["id"], fact_id)
+            reopen_on_supersede(job_id, old["id"], fact_id)
+            flag_stale_approvals(job_id, fact["vendor"])
+            conflicts.append({"old": old, "new_id": fact_id,
+                              "field": fact["field"], "vendor": fact["vendor"]})
+    return conflicts
 
 
 def check_schedule(fact: dict) -> dict:

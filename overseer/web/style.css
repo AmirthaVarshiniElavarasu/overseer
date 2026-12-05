@@ -778,3 +778,20 @@ tbody tr:hover td { background: var(--card2); }
 
 @keyframes toastIn  { from { opacity:0; transform: translateY(10px); } to { opacity:1; transform: none; } }
 @keyframes toastOut { to   { opacity:0; transform: translateY(-6px); } }
+
+/* ── Upload tab ─────────────────────────────────────────────────────────── */
+.upload-panel { max-width: 560px; }
+.upload-row   { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 13px; }
+.upload-row span { width: 110px; flex-shrink: 0; color: var(--dim); }
+.upload-row select, .upload-row input[type="file"] { flex: 1; }
+.upload-file-input { color: var(--text); font-size: 13px; }
+.upload-result { margin-top: 16px; }
+.warn-box {
+  background: rgba(245,158,11,.12);
+  border: 1px solid rgba(245,158,11,.35);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--warn);
+  margin-bottom: 10px;
+}

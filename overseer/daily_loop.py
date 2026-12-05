@@ -116,6 +116,8 @@ def _check_facts(job_id: str, step_id: str, event: dict, specialist, embed, coll
     save_facts(job_id, event, result["facts"], collection, embed)
     log = [("fact", f"{name} {f['field']} = {f['value']}") for f in result["facts"]]
     log += [("fact_refused", f"{name} {reason}") for reason in result["refused"]]
+    # conflicts are logged by truth_recall directly (INSERT OR IGNORE, deterministic id)
+    # so they are NOT added here — avoiding index-shift on kill-resume
     for fact in result["facts"]:
         if fact["field"] == "delivery_date":
             check = check_schedule(fact)
@@ -123,10 +125,12 @@ def _check_facts(job_id: str, step_id: str, event: dict, specialist, embed, coll
     return log
 
 
-def _map_the_chain(job_id: str, day: int) -> list:
+def _map_the_chain(job_id: str, day: int, embed=None, vendor_docs=None) -> list:
     """3. Map the Chain: ask each vendor that shares a supplier about its capacity."""
+    # before: regex-only on day-1 state (baseline for change detection, no semantic drift)
     before = shared_suppliers(build_graph(find_links(job_id, day - 1)))
-    shared, _ = analyse(job_id, day, [])
+    # shared: regex + semantic for current day (enhanced discovery)
+    shared, _ = analyse(job_id, day, [], embed=embed, vendor_docs=vendor_docs)
     log = []
     for item in shared:
         sub, vendors = item["sub"], item["vendors"]
@@ -206,7 +210,7 @@ def _run_day(job_id: str, day: int, planner, specialist, embed, collections):
         log += [("warning", w) for w in injection_warnings(events)]
         log += [("refused", reason) for reason in refused]
 
-    log += _map_the_chain(job_id, day)
+    log += _map_the_chain(job_id, day, embed=embed, vendor_docs=collections[0])
     log += _watch_clocks(job_id, day)
 
     statements = [(
@@ -216,6 +220,47 @@ def _run_day(job_id: str, day: int, planner, specialist, embed, collections):
     statements.append(("UPDATE events SET processed=1 WHERE job_id=? AND day=?", (job_id, day)))
     statements.append(("UPDATE plan_steps SET status='done' WHERE id=?", (step_id,)))
     _write(*statements)
+
+
+def process_document(job_id: str, event: dict,
+                     specialist=None, embed=None, demo: bool = True) -> tuple:
+    """
+    Process a single uploaded document outside the day loop:
+    Read → CheckFacts → Truth Recall. Returns (facts, conflicts).
+    Does not require the job lock (upload is an add-only operation).
+    specialist and embed default to the llm module's functions when omitted.
+    """
+    if specialist is None or embed is None:
+        import os
+        if demo:
+            os.environ.setdefault("OVERSEER_DEMO", "1")
+        from overseer import llm as _llm
+        specialist = specialist or (lambda p: _llm.call_specialist(p, json_mode=True))
+        embed = embed or _llm.embed
+    collections = get_collections()
+    reader.store(collections[0], embed, job_id, event)
+    step_id = f"{job_id}:upload:{event['doc_name']}"
+    reply = _saved_reply(step_id, job_id, f"Upload extract {event['doc_name']}",
+                         specialist, specialist_prompt(event))
+    result = parse_reply(reply, event)
+    conflicts = save_facts(job_id, event, result["facts"], collections[1], embed)
+    now = _now()
+    conn = get_conn()
+    with conn:
+        for n, fact in enumerate(result["facts"]):
+            conn.execute(
+                "INSERT OR IGNORE INTO action_log (id, job_id, action, detail, created_at)"
+                " VALUES (?, ?, 'fact', ?, ?)",
+                (f"{step_id}:f{n}", job_id,
+                 f"{event['doc_name']} {fact['field']} = {fact['value']}", now))
+        for n, c in enumerate(conflicts):
+            conn.execute(
+                "INSERT OR IGNORE INTO action_log (id, job_id, action, detail, created_at)"
+                " VALUES (?, ?, 'conflict', ?, ?)",
+                (f"{step_id}:c{n}", job_id,
+                 f"{c['vendor']} {c['field']}: {c['old']['value']} → superseded", now))
+    conn.close()
+    return result["facts"], conflicts
 
 
 def run_job(job_id: str, planner, specialist, embed, transport, on_day=None):
