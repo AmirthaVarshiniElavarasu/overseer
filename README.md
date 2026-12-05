@@ -26,11 +26,12 @@ cd overseer
 git switch development
 bash setup.sh                 # installs Ollama and three models, then runs the tests
 source .venv/bin/activate
-python -m overseer.webapp     # prints an address and a password
+python -m overseer.webapp     # prints an address and a one-time password
 ```
 
-Open the address, sign in, type a job name and press **Start or resume**. The app uses saved
-model replies, so a run takes seconds. Ollama must still be running.
+Open the address in a browser, sign in, type a job name and press **▶ Start**. The app uses
+saved model replies by default, so the full 21-day run completes in seconds. Ollama must still
+be running.
 
 Without the web app:
 
@@ -39,6 +40,22 @@ python -m overseer.main --demo --seed 42 --job demo-1
 python -m overseer.status --job demo-1
 python -m overseer.approve list
 ```
+
+## Web UI
+
+The dashboard is a dark single-page app served on `http://127.0.0.1:8000`.
+
+| Tab | What it shows |
+|---|---|
+| **Overview** | Four live stat tiles (vendors at risk, awaiting approval, messages sent, duplicates), the X-Ray supply-chain graph, a **Gantt delivery timeline** for all vendors, visual clock cards for every deadline, and the daily log with a day picker |
+| **Approvals** | Document-style cards — each pending action shows the exact source quote that raised it, any injection warnings, and an approve / reject form requiring your name, "yes", and the password |
+| **Messages** | The full outbox with recipient, action type and message text |
+| **Evidence** | Every extracted fact paired with the sentence it came from in the original document |
+| **Activity** | Colour-coded audit feed with an icon per action type |
+
+The sidebar holds the job selector, Start / Kill controls and an animated progress bar with a
+shimmer sweep while a job runs. Toast notifications confirm start, kill and approval decisions.
+All vendor and document text is rendered as plain text — never as HTML markup.
 
 ## What it does
 
@@ -136,7 +153,10 @@ gate, **not** model accuracy. Its vendor replies are scripted and do not react t
 | `overseer/outbox.py`, `approvals.py`, `policy.py` | Sending and the gate |
 | `overseer/planner.py`, `specialists.py` | Model prompts and the checks on their replies |
 | `overseer/xray.py`, `forecast.py`, `clocks.py` | Shared suppliers, forecasts, deadlines |
-| `overseer/webapp.py`, `web/` | The app |
+| `overseer/webapp.py` | Starlette backend — API routes and approval decisions |
+| `overseer/web/index.html` | App shell — dark sidebar layout, tab panes |
+| `overseer/web/style.css` | Dark dashboard theme, stat tiles, Gantt, clocks, approval cards |
+| `overseer/web/app.js` | All UI logic — animated counters, SVG Gantt chart, supply-chain map, activity feed, toasts |
 | `overseer/mcp_server.py`, `wargame.py` | MCP interface and War Game |
 | `data/` | Synthetic documents and delivery history |
 

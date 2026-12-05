@@ -7,48 +7,117 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <div class="banner">TEST DATA: all vendors are synthetic. Messages go to a pretend inbox.</div>
 
-  <form id="login" class="card login" hidden>
-    <h1>Overseer</h1>
-    <p class="muted">Procurement agent for Project Alpha</p>
-    <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
-    <button type="submit">Sign in</button>
-    <p class="error" id="login-error"></p>
-  </form>
-
-  <div id="app" hidden>
-    <header>
-      <strong>Overseer</strong>
-      <select id="job" aria-label="Job"></select>
-      <span id="mode" class="muted"></span>
-      <button id="signout" class="plain">Sign out</button>
-    </header>
-
-    <section class="card controls">
-      <label>Job name <input id="name" value="alpha-1" maxlength="40"></label>
-      <button id="start">Start or resume</button>
-      <button id="stop" class="danger" disabled>Kill process</button>
-      <div class="progress"><progress id="progress" max="21" value="0"></progress>
-        <span id="state" class="muted">No job selected</span></div>
-      <pre id="problem" class="error"></pre>
-    </section>
-
-    <nav id="tabs">
-      <button data-tab="overview" class="on">Overview</button>
-      <button data-tab="approvals">Approvals <span id="count" class="badge" hidden></span></button>
-      <button data-tab="messages">Messages</button>
-      <button data-tab="evidence">Evidence</button>
-      <button data-tab="activity">Activity</button>
-    </nav>
-    <main>
-      <section id="overview"></section>
-      <section id="approvals" hidden></section>
-      <section id="messages" hidden></section>
-      <section id="evidence" hidden></section>
-      <section id="activity" hidden></section>
-    </main>
+  <!-- LOGIN -->
+  <div id="login-wrap" class="login-wrap">
+    <form id="login" class="login-card" autocomplete="on">
+      <div class="login-brand">
+        <svg width="38" height="38" viewBox="0 0 38 38" fill="none" aria-hidden="true">
+          <circle cx="19" cy="19" r="18" stroke="#3b82f6" stroke-width="1.5"/>
+          <ellipse cx="19" cy="19" rx="8" ry="13" stroke="#3b82f6" stroke-width="1.5"/>
+          <line x1="1" y1="19" x2="37" y2="19" stroke="#3b82f6" stroke-width="1.5"/>
+          <circle cx="19" cy="19" r="3.5" fill="#3b82f6"/>
+        </svg>
+        <span>Overseer</span>
+      </div>
+      <p class="login-sub">Procurement agent — Project Alpha</p>
+      <label class="field">
+        <span>Password</span>
+        <input id="password" type="password" autocomplete="current-password" placeholder="Enter password" required>
+      </label>
+      <button type="submit" class="btn primary full">Sign in →</button>
+      <p class="err-msg" id="login-error" role="alert"></p>
+      <p class="synthetic-note">⚠ TEST DATA — all vendors are synthetic</p>
+    </form>
   </div>
+
+  <!-- APP -->
+  <div id="app" hidden>
+
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <svg width="22" height="22" viewBox="0 0 38 38" fill="none" aria-hidden="true">
+          <circle cx="19" cy="19" r="18" stroke="#3b82f6" stroke-width="2"/>
+          <ellipse cx="19" cy="19" rx="8" ry="13" stroke="#3b82f6" stroke-width="2"/>
+          <line x1="1" y1="19" x2="37" y2="19" stroke="#3b82f6" stroke-width="1.5"/>
+          <circle cx="19" cy="19" r="3.5" fill="#3b82f6"/>
+        </svg>
+        <strong>Overseer</strong>
+      </div>
+
+      <div class="sidebar-job">
+        <label class="sidebar-label">Active job</label>
+        <select id="job" class="sidebar-select"></select>
+        <label class="sidebar-label mt8">New job name</label>
+        <input id="name" class="sidebar-input" value="alpha-1" maxlength="40">
+        <div class="btn-row">
+          <button id="start" class="btn primary sm">▶ Start</button>
+          <button id="stop" class="btn danger sm" disabled>⏹ Kill</button>
+        </div>
+        <div class="progress-block">
+          <div class="progress-info">
+            <span id="state" class="dim">—</span>
+            <span id="prog-label" class="dim small"></span>
+          </div>
+          <div class="progress-track">
+            <div id="progress-fill" class="progress-fill"></div>
+          </div>
+        </div>
+        <pre id="problem" class="err-msg small"></pre>
+      </div>
+
+      <nav id="tabs" class="sidebar-nav">
+        <button class="nav-btn on" data-tab="overview">
+          <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
+            <path d="M3 4a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1V4zM3 12a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1v-3zM12 3a1 1 0 00-1 1v3a1 1 0 001 1h3a1 1 0 001-1V4a1 1 0 00-1-1h-3zM11 12a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-3z"/>
+          </svg>
+          Overview
+        </button>
+        <button class="nav-btn" data-tab="approvals">
+          <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
+            <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
+          </svg>
+          Approvals
+          <span id="count" class="nav-badge" hidden></span>
+        </button>
+        <button class="nav-btn" data-tab="messages">
+          <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
+            <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"/>
+            <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z"/>
+          </svg>
+          Messages
+        </button>
+        <button class="nav-btn" data-tab="evidence">
+          <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
+            <path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clip-rule="evenodd"/>
+          </svg>
+          Evidence
+        </button>
+        <button class="nav-btn" data-tab="activity">
+          <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
+            <path fill-rule="evenodd" d="M3 3a1 1 0 000 2v8a2 2 0 002 2h2.586l-1.293 1.293a1 1 0 101.414 1.414L10 15.414l2.293 2.293a1 1 0 001.414-1.414L12.414 15H15a2 2 0 002-2V5a1 1 0 100-2H3zm11 4a1 1 0 10-2 0v4a1 1 0 102 0V7zm-3 1a1 1 0 10-2 0v3a1 1 0 102 0V8zM8 9a1 1 0 00-2 0v2a1 1 0 102 0V9z" clip-rule="evenodd"/>
+          </svg>
+          Activity
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span id="mode" class="dim small"></span>
+        <button id="signout" class="btn ghost sm">Sign out</button>
+      </div>
+    </aside>
+
+    <div class="main">
+      <div class="synth-banner">TEST DATA — all vendors are synthetic. Messages go to a pretend inbox.</div>
+      <div id="overview"  class="tab-pane"></div>
+      <div id="approvals" class="tab-pane" hidden></div>
+      <div id="messages"  class="tab-pane" hidden></div>
+      <div id="evidence"  class="tab-pane" hidden></div>
+      <div id="activity"  class="tab-pane" hidden></div>
+    </div>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
   <script src="/app.js"></script>
 </body>
 </html>
