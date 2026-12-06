@@ -60,15 +60,26 @@ function showSetup() {
 }
 
 function applyRole(role) {
-  const isAdmin = role === "admin";
-  const canApprove = role === "admin" || role === "manager";
+  const isAdmin    = role === "admin";
+  const isManager  = role === "manager";
+  const isJunior   = role === "junior";
+  const canApprove = isAdmin || isManager;
+  const canEdit    = isAdmin || isManager;  // juniors are read-only
+
   if ($("nav-admin"))         $("nav-admin").hidden         = !isAdmin;
-  if ($("nav-projects"))      $("nav-projects").hidden      = !isAdmin;
+  if ($("nav-projects"))      $("nav-projects").hidden      = false;   // all roles see projects
   if ($("admin-section-hdr")) $("admin-section-hdr").hidden = !isAdmin;
   if ($("admin-divider"))     $("admin-divider").hidden     = !isAdmin;
   if ($("nav-approvals"))     $("nav-approvals").hidden     = !canApprove;
-  if ($("new-project-btn"))   $("new-project-btn").hidden   = !isAdmin;
-  if ($("project-actions"))   $("project-actions").hidden   = true; // shown after selection
+  if ($("nav-upload"))        $("nav-upload").hidden        = isJunior;
+  if ($("new-project-btn"))   $("new-project-btn").hidden   = !canEdit;
+  if ($("project-actions"))   $("project-actions").hidden   = true;    // shown after selection
+
+  // Disable start button for juniors (read-only)
+  if ($("start")) {
+    $("start").disabled = isJunior;
+    $("start").title    = isJunior ? "Juniors cannot start jobs — ask your manager" : "";
+  }
 }
 
 async function showApp() {
@@ -90,9 +101,9 @@ async function showApp() {
   // Load projects first so selector is populated
   await loadProjects();
 
-  // Load users for member assignment (admin only)
-  if (currentUser.role === "admin") {
-    try { const u = await call("/api/admin/users"); allUsers = u.users || []; } catch (_) {}
+  // Load users for member assignment (admin: all users, manager: their own juniors)
+  if (currentUser.role === "admin" || currentUser.role === "manager") {
+    try { const u = await call("/api/users"); allUsers = u.users || []; } catch (_) {}
   }
 
   const data = await call("/api/jobs");
@@ -1312,17 +1323,17 @@ function renderProjectSelector() {
   if (prev && allProjects.find((p) => p.id === prev)) sel.value = prev;
   else if (allProjects.length === 1) { sel.value = allProjects[0].id; activeProjectId = allProjects[0].id; }
 
-  const isAdmin = currentUser.role === "admin";
-  if ($("new-project-btn")) $("new-project-btn").hidden = !isAdmin;
-  if ($("nav-projects"))    $("nav-projects").hidden    = !isAdmin;
+  const canEdit = currentUser.role === "admin" || currentUser.role === "manager";
+  if ($("new-project-btn")) $("new-project-btn").hidden = !canEdit;
+  if ($("nav-projects"))    $("nav-projects").hidden    = false;
   updateProjectActions();
 }
 
 function updateProjectActions() {
   const pid = $("project-select") ? $("project-select").value : "";
   activeProjectId = pid || null;
-  const isAdmin = currentUser.role === "admin";
-  if ($("project-actions")) $("project-actions").hidden = !(pid && isAdmin);
+  const canEdit = currentUser.role === "admin" || currentUser.role === "manager";
+  if ($("project-actions")) $("project-actions").hidden = !(pid && canEdit);
 }
 
 $("project-select").addEventListener("change", async (e) => {
@@ -1375,10 +1386,13 @@ function renderProjectsTab() {
   if (!pane || pane.hidden) return;
   pane.replaceChildren();
 
-  const isAdmin = currentUser.role === "admin";
+  const isAdmin   = currentUser.role === "admin";
+  const isManager = currentUser.role === "manager";
+  const canCreate = isAdmin || isManager;
+
   const hdr = el("div", { style: "padding:24px 24px 0;display:flex;align-items:center;gap:12px" },
     el("h2", { style: "margin:0;font-size:18px;color:var(--text)" }, "Projects"),
-    isAdmin ? el("button", { class: "btn secondary sm", onclick() {
+    canCreate ? el("button", { class: "btn secondary sm", onclick() {
       const name = prompt("New project name:");
       if (!name || !name.trim()) return;
       const desc = prompt("Description (optional):") || "";
@@ -1390,17 +1404,20 @@ function renderProjectsTab() {
 
   if (!allProjects.length) {
     pane.appendChild(el("p", { style: "padding:24px;color:var(--muted)" },
-      isAdmin ? "No projects yet. Click + New Project to create one." : "You have not been assigned to any projects."));
+      canCreate ? "No projects yet. Click + New Project to create one."
+                : "You have not been assigned to any projects yet."));
     return;
   }
 
   const grid = el("div", { class: "projects-grid" });
   allProjects.forEach((p) => {
+    // manager can manage only projects they own
+    const isMine = isAdmin || (isManager && p.created_by === currentUser.username);
     const memberChips = (p.members || []).map((m) =>
       el("span", { class: "member-chip" }, m.username || m.user_id));
 
     const memberRow = el("div", { class: "assign-member-row" });
-    if (isAdmin) {
+    if (isMine && allUsers.length) {
       const sel = el("select");
       sel.appendChild(el("option", { value: "" }, "Assign user…"));
       (allUsers || []).forEach((u) => {
@@ -1416,7 +1433,7 @@ function renderProjectsTab() {
       memberRow.append(sel, addBtn);
     }
 
-    const removeBtns = isAdmin ? (p.members || []).map((m) =>
+    const removeBtns = isMine ? (p.members || []).map((m) =>
       el("span", {}, el("button", { class: "btn ghost xs", style: "font-size:10px", async onclick() {
         await callDEL("/api/projects/" + encodeURIComponent(p.id) + "/members/" + encodeURIComponent(m.user_id));
         toast("Member removed.", "warn");
@@ -1440,7 +1457,7 @@ function renderProjectsTab() {
             $(btn.dataset.tab).hidden = btn.dataset.tab !== "overview";
           }
         }}, "Open project"),
-        isAdmin ? el("button", { class: "btn danger xs", async onclick() {
+        isMine ? el("button", { class: "btn danger xs", async onclick() {
           if (!confirm("Delete project \"" + p.name + "\" and all its jobs?")) return;
           await callDEL("/api/projects/" + encodeURIComponent(p.id));
           toast("Deleted.", "warn");

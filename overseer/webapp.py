@@ -429,16 +429,44 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return _error("User not found", 404)
         return _reply({"ok": True, "token": token, "setup_url": f"/setup?token={token}"})
 
+    def list_users_for_role(request, body):
+        """
+        Admin: returns all users.
+        Manager: returns only their direct juniors (reports_to = manager's user_id).
+        Junior: forbidden.
+        """
+        sess = _require_role(request, "admin", "manager")
+        if not sess:
+            return _error("sign in first", 401) if sess is None else _error("forbidden", 403)
+        from overseer.auth import list_users
+        all_u = list_users()
+        if sess.get("role") == "admin":
+            return _reply({"users": all_u})
+        # manager: only their own juniors
+        my_id = sess.get("user_id")
+        return _reply({"users": [u for u in all_u
+                                 if u.get("role") == "junior" and u.get("reports_to") == my_id]})
+
     # ── PROJECTS ──────────────────────────────────────────────────────────────
 
     def _user_projects(sess) -> list:
-        """Projects visible to this session: all for admin, assigned for manager/junior."""
+        """Projects visible to this session: all for admin, created-or-assigned for manager, assigned for junior."""
         if not sess:
             return []
-        if sess.get("role") == "admin":
+        role = sess.get("role")
+        if role == "admin":
             return _rows("SELECT id, name, description, status, created_by, created_at"
                          " FROM projects WHERE status='active' ORDER BY created_at DESC")
-        uid = sess.get("user_id")
+        uid      = sess.get("user_id")
+        username = sess.get("username", "")
+        if role == "manager":
+            # manager sees projects they created AND projects they are a member of
+            return _rows(
+                "SELECT DISTINCT p.id, p.name, p.description, p.status, p.created_by, p.created_at"
+                " FROM projects p LEFT JOIN project_members pm ON pm.project_id=p.id"
+                " WHERE p.status='active' AND (p.created_by=? OR pm.user_id=?)"
+                " ORDER BY p.created_at DESC", username, uid)
+        # junior: only explicitly assigned projects
         if not uid:
             return []
         return _rows(
@@ -457,9 +485,9 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         return _reply({"projects": projects})
 
     def create_project(request, body):
-        sess = _require_role(request, "admin")
+        sess = _require_role(request, "admin", "manager")
         if not sess:
-            return _error("admin only", 403)
+            return _error("admin or manager only", 403)
         name = str(body.get("name", "")).strip()
         desc = str(body.get("description", "")).strip()
         if not name or len(name) > 80:
@@ -475,26 +503,41 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         return _reply({"ok": True, "id": pid, "name": name})
 
     def delete_project(request, body):
-        sess = _require_role(request, "admin")
+        sess = _require_role(request, "admin", "manager")
         if not sess:
-            return _error("admin only", 403)
+            return _error("admin or manager only", 403)
         pid = request.path_params["pid"]
+        if sess.get("role") == "manager":
+            owned = _rows("SELECT id FROM projects WHERE id=? AND created_by=? AND status='active'",
+                          pid, sess["username"])
+            if not owned:
+                return _error("you can only delete projects you created", 403)
         conn = get_conn()
         with conn:
-            # Remove members and mark project deleted
             conn.execute("DELETE FROM project_members WHERE project_id=?", (pid,))
             conn.execute("UPDATE projects SET status='deleted' WHERE id=?", (pid,))
         conn.close()
         return _reply({"ok": True})
 
     def project_add_member(request, body):
-        sess = _require_role(request, "admin")
+        sess = _require_role(request, "admin", "manager")
         if not sess:
-            return _error("admin only", 403)
+            return _error("admin or manager only", 403)
         pid = request.path_params["pid"]
         uid = str(body.get("user_id", "")).strip()
         if not uid:
             return _error("user_id required", 400)
+        if sess.get("role") == "manager":
+            owned = _rows("SELECT id FROM projects WHERE id=? AND created_by=? AND status='active'",
+                          pid, sess["username"])
+            if not owned:
+                return _error("you can only manage members in your own projects", 403)
+            from overseer.auth import get_user_by_id as _get_uid
+            target = _get_uid(uid)
+            if not target or target.get("role") != "junior":
+                return _error("managers can only assign junior users to projects", 403)
+            if target.get("reports_to") != sess.get("user_id"):
+                return _error("you can only assign juniors who report to you", 403)
         conn = get_conn()
         with conn:
             conn.execute(
@@ -505,11 +548,16 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         return _reply({"ok": True})
 
     def project_remove_member(request, body):
-        sess = _require_role(request, "admin")
+        sess = _require_role(request, "admin", "manager")
         if not sess:
-            return _error("admin only", 403)
+            return _error("admin or manager only", 403)
         pid = request.path_params["pid"]
         uid = request.path_params["uid"]
+        if sess.get("role") == "manager":
+            owned = _rows("SELECT id FROM projects WHERE id=? AND created_by=? AND status='active'",
+                          pid, sess["username"])
+            if not owned:
+                return _error("you can only manage members in your own projects", 403)
         conn = get_conn()
         with conn:
             conn.execute("DELETE FROM project_members WHERE project_id=? AND user_id=?", (pid, uid))
@@ -538,6 +586,10 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return _error("job name: letters, numbers, - and _ (up to 40)", 400)
         if not isinstance(pace, (int, float)) or not 0 <= pace <= 5:
             return _error("pace must be between 0 and 5 seconds", 400)
+
+        # Juniors cannot start jobs
+        if sess and sess.get("role") == "junior":
+            return _error("juniors cannot start jobs — ask your manager", 403)
 
         # Access control: manager can only start jobs in their projects
         if sess and sess.get("role") == "manager" and project_id:
@@ -718,6 +770,9 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return _error("request refused", 403)
         if not signed_in(request):
             return _error("sign in first", 401)
+        sess = _session(request)
+        if sess and sess.get("role") == "junior":
+            return _error("juniors cannot upload documents — ask your manager", 403)
         job_id   = request.path_params["job"]
         vendor   = request.headers.get("x-upload-vendor", "").strip()
         filename = request.headers.get("x-upload-filename", "").strip()
@@ -882,6 +937,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         Route("/api/admin/users",        api(admin_create_user),  methods=["POST"]),
         Route("/api/admin/users/{uid}",  api(admin_update_user),  methods=["PATCH"]),
         Route("/api/admin/users/{uid}",  api(admin_delete_user),  methods=["DELETE"]),
+        Route("/api/users",              api(list_users_for_role), methods=["GET"]),
         Route("/api/admin/users/{uid}/reset-token",
               api(admin_reset_token), methods=["POST"]),
 
