@@ -25,7 +25,7 @@ def main():
     init_db()
     mailbox = SlowMailbox(sys.argv[1])
     print("ready", flush=True)
-    create_job(JOB_ID, seed=42)
+    create_job(JOB_ID, seed=42, load_scenario=True)
     run_job(JOB_ID, slow_planner, fake_specialist, fake_embed, mailbox)
 
 

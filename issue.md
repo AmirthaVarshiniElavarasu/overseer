@@ -26,6 +26,7 @@ Issue 12, found in browser testing, is also fixed.
 | 9 | Demo cache key ignores the seed and model options | `--seed` changes nothing in demo mode | `llm._cache_key` | Code reading |
 | 10 | If sending raises an error, the job stays "running" | A terminal run shows a traceback and no failed state | `daily_loop.run_job` | Code reading |
 | 11 | An approval given just after a running job's last send waits for the next run | Approved message is not sent until rerun | `webapp.decide` | Code reading |
+| 13 | After a random kill and resume, the saved log can differ from an uninterrupted run (seen once: `tests/test_daily_loop.py::test_killed_runs_end_identical_to_an_unkilled_run`, "run 1 diverged"; passed on rerun) | Breaks the kill-resume guarantee, intermittently | conflict and fact rows in `truth_recall` / `daily_loop._check_facts` replay | Reproduced once; the test only checks anything since it loads the demo scenario |
 
 ## Gaps (not bugs, but judges may notice)
 
