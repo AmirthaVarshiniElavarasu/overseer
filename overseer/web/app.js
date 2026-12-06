@@ -24,6 +24,7 @@ function svg(tag, attrs, text) {
 // ── STATE ────────────────────────────────────────────────────────────────────
 
 let job = null, day = null, timer = null, lastView = "";
+let actFilter = { type: "", text: "" };
 const IDLE_MS = 4000;
 
 // ── API ──────────────────────────────────────────────────────────────────────
@@ -249,22 +250,59 @@ function supplyMap(links, shared) {
 
 // ── CLOCK CARDS ───────────────────────────────────────────────────────────────
 
-function clockCards(clocks) {
+const CLOCK_NAMES = {
+  storage_limit:    "Storage window closes",
+  extension_notice: "Notice must be sent by",
+  warranty_expiry:  "Warranty expires",
+  quote_validity:   "Quote expires",
+};
+
+function clockCards(clocks, today) {
   if (!clocks.length) return emptyMsg("No clocks yet.");
-  const kind = { active: "ok", fired: "bad", unverified: "unverified" };
-  const label = { active: "Running", fired: "Action needed", unverified: "Check dates" };
+  const kind    = { active: "ok", fired: "bad", unverified: "unverified" };
   const tagKind = { active: "ok", fired: "bad", unverified: "warn" };
+  const tagLbl  = { active: "On schedule", fired: "Action needed!", unverified: "Check dates" };
 
   return el("div", { class: "clocks-grid" },
     ...clocks.map((c) => {
       const k = kind[c.status] || "unverified";
+      let countdown = null;
+      if (today && c.due_date) {
+        const d = Math.round((new Date(c.due_date + "T00:00:00") - new Date(today + "T00:00:00")) / 864e5);
+        const wd = Math.abs(d) + " day" + (Math.abs(d) !== 1 ? "s" : "");
+        if (c.status === "fired")  countdown = "Action needed now!";
+        else if (d < 0)            countdown = wd + " overdue";
+        else if (d === 0)          countdown = "Due today";
+        else                       countdown = wd + " left to complete";
+      }
+      const dispName = CLOCK_NAMES[c.name] || c.name.replaceAll("_", " ");
       return el("div", { class: "clock-card " + k },
-        el("div", { class: "clock-name" }, c.name.replaceAll("_", " ")),
+        el("div", { class: "clock-name" }, dispName),
         el("div", { class: "clock-date" }, c.due_date),
+        countdown ? el("div", { class: "clock-countdown " + k }, countdown) : null,
         el("div", { class: "clock-vendor" }, c.vendor),
-        tag(label[c.status] || "Unknown", tagKind[c.status] || "warn"),
+        tag(tagLbl[c.status] || "Unknown", tagKind[c.status] || "warn"),
         el("div", { class: "clock-src" }, c.source_doc));
     }));
+}
+
+// ── DEADLINE HERO ─────────────────────────────────────────────────────────────
+
+function deadlineHero(energization, today) {
+  const d = Math.round((new Date(energization + "T00:00:00") - new Date(today + "T00:00:00")) / 864e5);
+  const cls = d > 60 ? "hero-ok" : d > 20 ? "hero-warn" : "hero-bad";
+  const badge = d > 60 ? "On Track" : d > 20 ? "Monitor Closely" : d > 0 ? "Critical" : "Overdue";
+  const wd  = Math.abs(d) + " day" + (Math.abs(d) !== 1 ? "s" : "");
+  const phrase = d >= 0 ? wd + " until project energization" : "Project is " + wd + " past energization";
+  return el("div", { class: "deadline-hero " + cls },
+    el("div", { class: "dh-left" },
+      el("div", { class: "dh-title" }, "Target Energization Date"),
+      el("div", { class: "dh-date" }, energization),
+      el("div", { class: "dh-phrase" }, phrase)),
+    el("div", { class: "dh-right" },
+      el("div", { class: "dh-count" }, Math.abs(d)),
+      el("div", { class: "dh-unit" }, "days"),
+      el("div", { class: "dh-badge " + cls }, badge)));
 }
 
 // ── SHARED SUPPLIER CARD ──────────────────────────────────────────────────────
@@ -305,12 +343,32 @@ function overview(view) {
 
   $("overview").replaceChildren(
 
-    // Stat tiles
+    // Deadline hero
+    deadlineHero(st.energization, st.date),
+
+    // Status tiles
     el("div", { class: "tiles" },
-      statTile("vendors at risk",     st.at_risk.length, st.at_risk.length ? "warn" : ""),
-      statTile("awaiting approval",   pending,            pending ? "warn" : ""),
-      statTile("messages delivered",  delivered),
-      statTile("duplicates",          dups,               dups ? "bad" : "ok")),
+      statTile("vendors at risk",    st.at_risk.length, st.at_risk.length ? "warn" : ""),
+      statTile("awaiting approval",  pending,            pending ? "warn" : ""),
+      statTile("messages delivered", delivered),
+      statTile("duplicates blocked", dups,               dups ? "bad" : "ok")),
+
+    // Deadline clocks — moved to top per requirements
+    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "⏱"), "Deadline clocks"),
+    el("p", { class: "dim small" }, `Energization ${st.energization}  ·  Simulated date ${st.date}`),
+    clockCards(st.clocks, st.date),
+
+    // Daily status — also near the top
+    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "📋"), "Daily status"),
+    el("div", { class: "day-controls" },
+      el("label", { class: "dim small" }, "Day "),
+      dayPicker,
+      el("button", { class: "btn ghost sm", onclick: () => { day = null; refresh(); } }, "Latest")),
+    el("p", { class: "dim small" }, st.answer),
+    el("div", { class: "day-log" },
+      ...(st.happened.length
+        ? st.happened.map((line) => el("div", { class: "day-log-line" }, "· " + line))
+        : [el("div", { class: "day-log-line dim" }, "Nothing logged for this day.")])),
 
     // X-Ray
     el("h2", { class: "section" }, el("span", { class: "s-icon" }, "🔗"), "X-Ray — shared suppliers"),
@@ -338,23 +396,6 @@ function overview(view) {
       ])),
     el("p", { class: "note" },
       "Spare days vs original 1 Jun 2027. Delay/mitigation costs are assumed. Delivery history is synthetic."),
-
-    // Clocks
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "⏱"), "Deadline clocks"),
-    el("p", { class: "dim small" }, `Energization ${st.energization}  ·  Simulated date ${st.date}`),
-    clockCards(st.clocks),
-
-    // Daily log with day picker
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "📋"), "Daily status"),
-    el("div", { class: "day-controls" },
-      el("label", { style: "font-size:12px;color:var(--muted);" }, "Day "),
-      dayPicker,
-      el("button", { class: "btn ghost sm", onclick: () => { day = null; refresh(); } }, "Latest")),
-    el("p", { style: "font-size:13px;color:var(--muted2);margin-bottom:10px;" }, st.answer),
-    el("div", { class: "day-log" },
-      ...(st.happened.length
-        ? st.happened.map((line) => el("div", { class: "day-log-line" }, "· " + line))
-        : [el("div", { class: "day-log-line dim" }, "Nothing logged for this day.")])),
   );
 }
 
@@ -461,36 +502,174 @@ function evidence(view) {
       ])));
 }
 
-// ── ACTIVITY TAB ─────────────────────────────────────────────────────────────
+// ── ACTIVITY / AUDIT LOG TAB ──────────────────────────────────────────────────
 
-const ACT_ICONS = {
-  proposal:  ["📤", "proposal"],
-  fact:      ["✅", "fact"],
-  warning:   ["🚨", "warning"],
-  clock:     ["⏰", "clock"],
-  xray:      ["🔗", "xray"],
-  trigger:   ["⚡", "trigger"],
-  schedule:  ["📅", "schedule"],
-  refused:   ["🚫", "refused"],
-  withdrawn: ["↩", "withdrawn"],
+const ACT_META = {
+  proposal:      { icon: "📤", label: "Action proposed",       who: "Overseer AI",     kind: "proposal" },
+  fact:          { icon: "✅", label: "Fact extracted",         who: "Overseer AI",     kind: "fact" },
+  warning:       { icon: "⚠",  label: "Risk identified",        who: "Overseer AI",     kind: "warning" },
+  clock:         { icon: "⏱",  label: "Deadline computed",      who: "Overseer AI",     kind: "clock" },
+  xray:          { icon: "🔗", label: "Shared supplier found",  who: "Overseer AI",     kind: "xray" },
+  trigger:       { icon: "⚡", label: "Clock event triggered",  who: "System",          kind: "trigger" },
+  schedule:      { icon: "📅", label: "Schedule assessed",      who: "Overseer AI",     kind: "schedule" },
+  refused:       { icon: "🚫", label: "Unsafe input blocked",   who: "Security filter", kind: "refused" },
+  withdrawn:     { icon: "↩",  label: "Notice withdrawn",       who: "System",          kind: "withdrawn" },
+  chatbot_email: { icon: "📧", label: "Email sent",             who: "User via chat",   kind: "chatbot_email" },
 };
 
 function activity(view) {
-  const items = view.log.map((r) => {
-    const [icon, kind] = ACT_ICONS[r.action] || ["·", "default"];
-    return el("div", { class: "activity-item" },
-      el("div", { class: "act-icon " + kind }, icon),
-      el("div", { class: "act-day" }, r.day !== null ? "D" + r.day : "—"),
-      el("div", { class: "act-body" },
-        el("div", { class: "act-type" }, r.action),
-        el("div", { class: "act-detail" }, r.detail)));
-  });
+  const typeOpts = ["", ...Object.keys(ACT_META)];
+
+  const typeSel = el("select", { class: "audit-filter-select" },
+    ...typeOpts.map((t) => {
+      const o = el("option", { value: t }, t ? (ACT_META[t]?.label || t) : "All action types");
+      if (t === actFilter.type) o.setAttribute("selected", "");
+      return o;
+    }));
+  const textIn = el("input", { class: "audit-filter-input",
+    placeholder: "Search details…", value: actFilter.text });
+
+  typeSel.addEventListener("change", () => { actFilter.type = typeSel.value; rebuild(); });
+  textIn.addEventListener("input",   () => { actFilter.text = textIn.value;  rebuild(); });
+
+  const feedEl = el("div", { class: "audit-feed" });
+
+  function rebuild() {
+    const q = actFilter.text.toLowerCase();
+    const filtered = view.log.filter((r) =>
+      (!actFilter.type || r.action === actFilter.type) &&
+      (!q || r.detail.toLowerCase().includes(q)));
+    feedEl.replaceChildren(
+      ...(filtered.length ? filtered.map((r) => {
+        const m = ACT_META[r.action] || { icon: "·", label: r.action, who: "System", kind: "default" };
+        return el("div", { class: "audit-row" },
+          el("div", { class: "audit-icon " + m.kind }, m.icon),
+          el("div", { class: "audit-day" }, r.day > 0 ? "Day " + r.day : "—"),
+          el("div", { class: "audit-body" },
+            el("div", { class: "audit-label" }, m.label),
+            el("div", { class: "audit-detail" }, r.detail)),
+          el("div", { class: "audit-who" }, m.who));
+      }) : [emptyMsg("No entries match the filter.")]));
+  }
+
+  rebuild();
 
   $("activity").replaceChildren(
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "🗂"), "Audit log"),
-    items.length
-      ? el("div", { class: "activity-feed" }, ...items)
-      : emptyMsg("No activity yet."));
+    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "🗂"), "Audit Log"),
+    el("div", { class: "audit-filters" },
+      el("span", { class: "audit-count" }, view.log.length + " entries"),
+      typeSel, textIn),
+    feedEl);
+}
+
+// ── CHAT TAB ─────────────────────────────────────────────────────────────────
+
+function chatDraftCard(draft, msgList) {
+  const card = el("div", { class: "chat-draft" },
+    el("div", { class: "chat-draft-hdr" },
+      el("span", { class: "chat-draft-pill" }, "Email Draft"),
+      el("span", { class: "dim small" }, "Review before sending")),
+    el("div", { class: "chat-draft-field" },
+      el("span", { class: "chat-draft-key" }, "To"),
+      el("span", {}, draft.to_name + " — " + (draft.to_email || "no email on file"))),
+    el("div", { class: "chat-draft-field" },
+      el("span", { class: "chat-draft-key" }, "Subject"),
+      el("span", {}, draft.subject)),
+    el("pre", { class: "chat-draft-body" }, draft.body));
+
+  const sendBtn    = el("button", { class: "btn primary sm" }, "Send");
+  const discardBtn = el("button", { class: "btn ghost sm" }, "Discard");
+  card.append(el("div", { class: "chat-draft-btns" }, sendBtn, discardBtn));
+
+  sendBtn.addEventListener("click", async () => {
+    sendBtn.disabled = true; sendBtn.textContent = "Sending…";
+    try {
+      const res = await call("/api/chat/email", { draft, job_id: job });
+      const cls = res.ok ? "" : " chat-err-bubble";
+      const result = el("div", { class: "chat-msg assistant" },
+        el("div", { class: "chat-bubble" + cls }, (res.ok ? "✓ " : "✗ ") + res.detail));
+      card.closest(".chat-msg").after(result);
+      card.closest(".chat-msg").remove();
+      toast(res.ok ? "Email dispatched." : res.detail, res.ok ? "ok" : "warn");
+      if (res.ok) { lastView = ""; refresh(); }
+    } catch (err) {
+      toast(err.message, "err");
+      sendBtn.disabled = false; sendBtn.textContent = "Send";
+    }
+  });
+
+  discardBtn.addEventListener("click", () => {
+    card.closest(".chat-msg").remove();
+    msgList.append(el("div", { class: "chat-msg assistant" },
+      el("div", { class: "chat-bubble" }, "Draft discarded.")));
+    msgList.scrollTop = msgList.scrollHeight;
+  });
+
+  return card;
+}
+
+function initChatTab() {
+  const msgList = el("div", { class: "chat-messages" });
+  msgList.append(el("div", { class: "chat-msg assistant" },
+    el("div", { class: "chat-bubble" },
+      "Hello! I'm Overseer, your procurement AI for Project Helix.\n"
+    + "Ask about deadlines, vendor facts, pending approvals,\n"
+    + "or say "send email to [vendor name]" to draft a message.")));
+
+  const input   = el("input", { class: "chat-input",
+    placeholder: "Ask about the project, or draft a vendor email…",
+    autocomplete: "off" });
+  const sendBtn = el("button", { class: "btn primary" }, "Send");
+
+  async function send() {
+    const text = input.value.trim();
+    if (!text) return;
+    if (!job) { toast("Select a job first.", "warn"); return; }
+    input.value = "";
+    msgList.append(el("div", { class: "chat-msg user" },
+      el("div", { class: "chat-bubble" }, text)));
+    const thinking = el("div", { class: "chat-msg assistant" },
+      el("div", { class: "chat-bubble chat-thinking" }, "Thinking…"));
+    msgList.append(thinking);
+    msgList.scrollTop = msgList.scrollHeight;
+    sendBtn.disabled = input.disabled = true;
+    try {
+      const res = await call("/api/chat", { message: text, job_id: job });
+      thinking.remove();
+      if (res.action === "email_draft" && res.draft) {
+        msgList.append(el("div", { class: "chat-msg assistant" },
+          chatDraftCard(res.draft, msgList)));
+      } else {
+        const b = el("div", { class: "chat-bubble" });
+        b.textContent = res.reply || "(no response)";
+        msgList.append(el("div", { class: "chat-msg assistant" }, b));
+      }
+    } catch (err) {
+      thinking.remove();
+      msgList.append(el("div", { class: "chat-msg assistant" },
+        el("div", { class: "chat-bubble chat-err-bubble" }, "Error: " + err.message)));
+    } finally {
+      sendBtn.disabled = input.disabled = false;
+      msgList.scrollTop = msgList.scrollHeight;
+      input.focus();
+    }
+  }
+
+  sendBtn.addEventListener("click", send);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+
+  const chips = ["What are the upcoming deadlines?", "Show vendor facts",
+                 "What's pending approval?", "What's the project status?"];
+
+  $("chat").replaceChildren(
+    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "🤖"), "AI Assistant"),
+    el("p", { class: "dim small" },
+      "Ask about project status, deadlines, vendors, or draft a vendor email. Answers come from project data only."),
+    el("div", { class: "chat-chips" },
+      ...chips.map((c) => el("button", { class: "chip",
+        onclick: () => { input.value = c; send(); } }, c))),
+    el("div", { class: "chat-container" }, msgList,
+      el("div", { class: "chat-form" }, input, sendBtn)));
 }
 
 // ── UPLOAD TAB ───────────────────────────────────────────────────────────────
@@ -666,4 +845,5 @@ $("tabs").addEventListener("click", (e) => {
 // ── BOOT ─────────────────────────────────────────────────────────────────────
 
 initUploadTab();
+initChatTab();
 showApp().catch(showLogin);

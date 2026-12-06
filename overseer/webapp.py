@@ -15,9 +15,14 @@ import json
 import os
 import re
 import secrets
+import smtplib
 import subprocess
 import sys
 import threading
+import uuid
+from datetime import datetime, timezone
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -38,6 +43,170 @@ from overseer.status import daily_status
 ROOT = Path(__file__).parent.parent
 WEB = Path(__file__).parent / "web"
 JOB_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,39}")
+
+# ── CHATBOT HELPERS ──────────────────────────────────────────────────────────
+
+_EMAIL_RE = re.compile(
+    r'(send|email|notify|remind|draft|write|compose).{0,30}?(to\b|about\b|regarding\b)|'
+    r'(email|send).{0,20}?(deadline|reminder|update|status|report|notice)',
+    re.I)
+
+
+def _chat_context(job_id: str) -> dict:
+    """Compact DB context for chatbot responses."""
+    if not job_id:
+        return {"error": "No job selected", "job_id": None}
+    conn = get_conn()
+    job = conn.execute("SELECT id, status FROM jobs WHERE id=?", (job_id,)).fetchone()
+    if not job:
+        conn.close()
+        return {"error": f"Job '{job_id}' not found", "job_id": job_id}
+    day = conn.execute(
+        "SELECT COALESCE(MAX(step_number), 0) AS d FROM plan_steps WHERE job_id=? AND status='done'",
+        (job_id,)).fetchone()["d"]
+    clocks = [dict(r) for r in conn.execute(
+        "SELECT name, vendor, due_date, status FROM clocks WHERE job_id=? ORDER BY due_date LIMIT 10",
+        (job_id,))]
+    pending = [dict(r) for r in conn.execute(
+        "SELECT id, action_type, description FROM approvals"
+        " WHERE job_id=? AND status='pending' ORDER BY requested_at", (job_id,))]
+    facts = [dict(r) for r in conn.execute(
+        "SELECT vendor, field, value FROM facts"
+        " WHERE job_id=? AND superseded_by IS NULL ORDER BY vendor, field LIMIT 25",
+        (job_id,))]
+    recent = [dict(r) for r in conn.execute(
+        "SELECT day, action, detail FROM action_log WHERE job_id=? ORDER BY created_at DESC LIMIT 12",
+        (job_id,))]
+    conn.close()
+    from overseer.clocks import current_energization, sim_date
+    from overseer.planner import _load_vendor_db
+    energization = current_energization(job_id, day)
+    sim = sim_date(max(day, 1))
+    vendors = {k: v.get("name", k) for k, v in _load_vendor_db().items()}
+    return {
+        "job_id": job_id, "status": job["status"], "simulation_day": day,
+        "simulated_date": sim.isoformat(), "energization_date": energization.isoformat(),
+        "days_to_energization": (energization - sim).days,
+        "vendors": vendors, "clocks": clocks, "pending_approvals": pending,
+        "extracted_facts": [{**f, "vendor_name": vendors.get(f["vendor"], f["vendor"])} for f in facts],
+        "recent_activity": recent,
+    }
+
+
+def _smart_reply(message: str, ctx: dict) -> str | None:
+    """Answer common questions directly from DB context (no LLM)."""
+    ml = message.lower()
+    if any(w in ml for w in ("deadline", "clock", "expir", "due", "storage", "warrant", "notice")):
+        clocks = ctx.get("clocks", [])
+        if not clocks:
+            return "No deadline clocks recorded yet for this job."
+        lines = [
+            f"• {c['name'].replace('_', ' ').title()} — {ctx['vendors'].get(c['vendor'], c['vendor'])}: "
+            f"due {c['due_date']} ({c['status'].upper()})"
+            for c in clocks]
+        return "Current deadlines:\n" + "\n".join(lines)
+    if any(w in ml for w in ("pending", "approval", "approve", "waiting", "need", "action")):
+        pending = ctx.get("pending_approvals", [])
+        if not pending:
+            return "Nothing is waiting for your approval right now. All clear!"
+        lines = [f"• {p['action_type'].replace('_', ' ').title()}: {p['description'][:70]}"
+                 for p in pending]
+        return f"{len(pending)} item(s) need your approval:\n" + "\n".join(lines)
+    if any(w in ml for w in ("fact", "extract", "document", "value", "price", "deliver", "quote")):
+        facts = ctx.get("extracted_facts", [])
+        if not facts:
+            return "No facts extracted yet. Upload vendor documents to begin."
+        lines = [f"• {f['vendor_name']}: {f['field'].replace('_', ' ')} = {f['value']}"
+                 for f in facts[:8]]
+        note = f" (showing 8 of {len(facts)})" if len(facts) > 8 else ""
+        return f"Extracted facts{note}:\n" + "\n".join(lines)
+    if any(w in ml for w in ("status", "summary", "how", "progress", "overview", "update")):
+        days_left = ctx.get("days_to_energization", "?")
+        p_count = len(ctx.get("pending_approvals", []))
+        fired = sum(1 for c in ctx.get("clocks", []) if c["status"] == "fired")
+        return (f"Project status (simulation day {ctx.get('simulation_day', 0)}):\n"
+                f"• Energization in {days_left} days ({ctx.get('energization_date', '?')})\n"
+                f"• {p_count} item(s) awaiting your approval\n"
+                f"• {fired} clock(s) fired (need action)\n"
+                f"• {len(ctx.get('extracted_facts', []))} facts extracted from vendor documents")
+    if any(w in ml for w in ("vendor", "supplier", "who", "contact", "email")):
+        vendors = ctx.get("vendors", {})
+        if not vendors:
+            return "No vendor information available."
+        from overseer.planner import _load_vendor_db
+        db = _load_vendor_db()
+        lines = [f"• {code} — {name} ({db.get(code, {}).get('email', 'no email')})"
+                 for code, name in vendors.items()]
+        return "Vendors in this project:\n" + "\n".join(lines)
+    return None
+
+
+def _build_email_draft(message: str, ctx: dict, job_id: str) -> dict:
+    """Compose an email draft using context + LLM."""
+    from overseer.planner import _load_vendor_db
+    vendors_db = _load_vendor_db()
+    to_email, to_name, vendor_code = "", "Project Team", ""
+    for code, info in vendors_db.items():
+        name = info.get("name", "")
+        if code.lower() in message.lower() or (name and name.lower() in message.lower()):
+            to_email = info.get("email", "")
+            to_name = name
+            vendor_code = code
+            break
+    clocks_summary = "".join(
+        f"\n  - {c['name'].replace('_', ' ').title()} for {ctx.get('vendors', {}).get(c['vendor'], c['vendor'])}: {c['due_date']}"
+        for c in ctx.get("clocks", [])[:4])
+    prompt = (
+        "Compose a professional procurement email for Project Helix (500-bed hospital, Pune).\n"
+        f"User request: {message}\n"
+        f"Recipient: {to_name} ({to_email or 'email not on file'})\n"
+        f"Simulation day: {ctx.get('simulation_day', 0)}, "
+        f"energization in {ctx.get('days_to_energization', '?')} days.\n"
+        f"Relevant clocks: {clocks_summary or ' none recorded'}\n\n"
+        "Output JSON with keys: subject (str), body (str, 3-4 short paragraphs), "
+        f"to_name (str), to_email (str). No other text.")
+    from overseer import llm as _llm
+    try:
+        raw = _llm.call_planner(prompt, json_mode=True)
+        data = json.loads(raw)
+        if isinstance(data.get("subject"), str) and isinstance(data.get("body"), str):
+            return {**data, "to_email": to_email or data.get("to_email", ""),
+                    "to_name": to_name or data.get("to_name", ""), "vendor_code": vendor_code}
+    except Exception:
+        pass
+    subject = f"Project Helix – {message[:60]}"
+    body = (f"Dear {to_name},\n\n"
+            f"We are writing regarding Project Helix.\n\n{message}\n\n"
+            "Please respond at your earliest convenience.\n\nKind regards,\nProject Helix Team")
+    return {"subject": subject, "body": body, "to_email": to_email,
+            "to_name": to_name, "vendor_code": vendor_code}
+
+
+def _do_send_email(to_email: str, subject: str, body: str) -> dict:
+    """Try SMTP; fall back to synthetic-mailbox note."""
+    host = os.getenv("OVERSEER_SMTP_HOST", "")
+    user = os.getenv("OVERSEER_SMTP_USER", "")
+    password = os.getenv("OVERSEER_SMTP_PASS", "")
+    if host and user and password:
+        port = int(os.getenv("OVERSEER_SMTP_PORT", "587"))
+        from_addr = os.getenv("OVERSEER_SMTP_FROM", user)
+        try:
+            msg = MIMEMultipart()
+            msg["From"], msg["To"], msg["Subject"] = from_addr, to_email, subject
+            msg.attach(MIMEText(body, "plain"))
+            with smtplib.SMTP(host, port, timeout=10) as s:
+                s.starttls()
+                s.login(user, password)
+                s.sendmail(from_addr, to_email, msg.as_string())
+            return {"method": "smtp", "ok": True, "detail": f"Sent to {to_email} via {host}"}
+        except Exception as exc:
+            return {"method": "smtp", "ok": False, "detail": str(exc)}
+    if to_email.endswith(".invalid"):
+        return {"method": "synthetic", "ok": True,
+                "detail": "Logged to synthetic mailbox (vendor address is .invalid — no real email sent)"}
+    return {"method": "none", "ok": False,
+            "detail": ("SMTP not configured. Set OVERSEER_SMTP_HOST, OVERSEER_SMTP_USER, "
+                       "OVERSEER_SMTP_PASS to send real emails.")}
 COOKIE = "overseer_session"
 MAX_FAILURES = 5
 SECURITY_HEADERS = {
@@ -298,6 +467,64 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         return _reply({"ok": True, "event_id": event_id, "day": next_day,
                        "facts": facts, "conflicts": conflicts})
 
+    def chat(request, body):
+        message = body.get("message", "").strip()[:500]
+        job_id  = body.get("job_id", "").strip()
+        if not message:
+            return _error("message required", 400)
+        if _EMAIL_RE.search(message):
+            ctx   = _chat_context(job_id)
+            draft = _build_email_draft(message, ctx, job_id)
+            preview = (
+                f"I've drafted an email for your review.\n\n"
+                f"To: {draft['to_name']} ({draft['to_email'] or 'email not on file'})\n"
+                f"Subject: {draft['subject']}\n\n"
+                f"---\n{draft['body']}\n---\n\n"
+                "Review the draft above. Click Send to dispatch it, or type a correction."
+            )
+            return _reply({"reply": preview, "action": "email_draft", "draft": draft})
+        ctx   = _chat_context(job_id)
+        quick = _smart_reply(message, ctx)
+        if quick:
+            return _reply({"reply": quick, "action": "none"})
+        prompt = (
+            "You are Overseer, a procurement AI for Project Helix (500-bed hospital, Pune). "
+            "Answer in 2-4 sentences using plain language. Base your answer only on the data provided.\n\n"
+            f"Data: {json.dumps(ctx, default=str)[:2500]}\n\nQuestion: {message}\nAnswer:"
+        )
+        from overseer import llm as _llm
+        try:
+            reply = _llm.call_planner(prompt).strip() or (
+                "I found no specific information for that query. "
+                "Try: 'show deadlines', 'what's pending?', 'show vendor facts'.")
+        except Exception as exc:
+            reply = (f"AI model unavailable ({exc}). "
+                     "Try: 'show deadlines', 'what's pending?', or 'show vendor facts'.")
+        return _reply({"reply": reply, "action": "none"})
+
+    def send_chat_email(request, body):
+        draft   = body.get("draft")
+        job_id  = body.get("job_id", "").strip()
+        if not isinstance(draft, dict):
+            return _error("draft object required", 400)
+        to_email = str(draft.get("to_email") or "").strip()
+        subject  = str(draft.get("subject") or "").strip()[:200]
+        body_txt = str(draft.get("body") or "").strip()[:5000]
+        if not subject or not body_txt:
+            return _error("subject and body required", 400)
+        result = _do_send_email(to_email, subject, body_txt)
+        if job_id:
+            conn = get_conn()
+            with conn:
+                conn.execute(
+                    "INSERT INTO action_log (id, job_id, day, action, detail, created_at)"
+                    " VALUES (?, ?, 0, 'chatbot_email', ?, ?)",
+                    (str(uuid.uuid4()), job_id,
+                     f"Email to {to_email or 'unknown'}: {subject}",
+                     datetime.now(timezone.utc).isoformat()))
+            conn.close()
+        return _reply({"ok": result["ok"], "method": result["method"], "detail": result["detail"]})
+
     def page(name):
         async def endpoint(request):
             return FileResponse(WEB / name, headers=SECURITY_HEADERS)
@@ -315,6 +542,8 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         Route("/api/jobs/{job}/stop", api(stop), methods=["POST"]),
         Route("/api/jobs/{job}/upload", upload, methods=["POST"]),
         Route("/api/approvals/{approval}", api(decide), methods=["POST"]),
+        Route("/api/chat", api(chat), methods=["POST"]),
+        Route("/api/chat/email", api(send_chat_email), methods=["POST"]),
     ]
     return Starlette(routes=routes, middleware=[
         Middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])])
