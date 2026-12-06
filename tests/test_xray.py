@@ -103,8 +103,8 @@ def test_cached_text_is_refreshed_when_a_file_changes(tmp_path):
     from overseer.reader import read_text
 
     path = tmp_path / "a.txt"
-    path.write_text("one")
+    path.write_text("one", encoding="utf-8")
     assert read_text(path) == "one"
-    path.write_text("two")
+    path.write_text("two", encoding="utf-8")
     os.utime(path, ns=(1, 1))
     assert read_text(path) == "two"

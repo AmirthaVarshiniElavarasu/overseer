@@ -25,7 +25,7 @@ DELIVERY_FIELDS = ("delivery_date", "site_delivery_date", "lead_time_weeks")
 def load_history(path=HISTORY) -> dict:
     """vendor -> list of actual/quoted ratios."""
     ratios = {}
-    with open(path, newline="") as handle:
+    with open(path, newline="", encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
             ratios.setdefault(row["vendor"], []).append(
                 int(row["actual_days"]) / int(row["quoted_days"]))

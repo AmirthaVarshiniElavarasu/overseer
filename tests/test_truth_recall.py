@@ -146,3 +146,54 @@ def test_link_facts_to_approval():
                         (aid,)).fetchall()
     conn.close()
     assert any(r["fact_id"] == fid for r in rows)
+
+
+def _approval_at(approval_id, vendor, requested_at):
+    conn = get_conn()
+    with conn:
+        conn.execute(
+            "INSERT INTO approvals (id, job_id, action_type, description, payload, status,"
+            " requested_at) VALUES (?, 'j1', 'send_po', ?, ?, 'pending', ?)",
+            (approval_id, f"send_po to {vendor}", json.dumps({"ref": "r", "recipient": vendor}),
+             requested_at))
+    conn.close()
+
+
+def _warnings():
+    conn = get_conn()
+    rows = conn.execute("SELECT detail FROM action_log WHERE action='warning'").fetchall()
+    conn.close()
+    return sorted(r["detail"] for r in rows)
+
+
+def test_only_approvals_older_than_the_new_fact_are_flagged():
+    """Replaying after a kill must flag the same approvals the first run would have."""
+    old = _insert_fact("j1", "TEST-VENDOR-A", "d.pdf", "delivery_date", "2027-06-01")
+    new = _insert_fact("j1", "TEST-VENDOR-A", "d2.pdf", "delivery_date", "2027-07-01",
+                       source="new")
+    conn = get_conn()
+    with conn:
+        conn.execute("UPDATE facts SET created_at='2026-06-01T00:00:00' WHERE id=?", (new,))
+    conn.close()
+    _approval_at("before-fact", "TEST-VENDOR-A", "2026-05-01T00:00:00")
+    _approval_at("after-fact", "TEST-VENDOR-A", "2026-07-01T00:00:00")
+    supersede_fact(old, new)
+    flagged = flag_stale_approvals("j1", "TEST-VENDOR-A", new)
+    assert flagged == ["before-fact"]
+
+
+def test_flagging_gives_the_same_answer_however_late_it_runs():
+    old = _insert_fact("j1", "TEST-VENDOR-A", "d.pdf", "delivery_date", "2027-06-01")
+    new = _insert_fact("j1", "TEST-VENDOR-A", "d2.pdf", "delivery_date", "2027-07-01",
+                       source="new")
+    conn = get_conn()
+    with conn:
+        conn.execute("UPDATE facts SET created_at='2026-06-01T00:00:00' WHERE id=?", (new,))
+    conn.close()
+    _approval_at("early", "TEST-VENDOR-A", "2026-05-01T00:00:00")
+    supersede_fact(old, new)
+    flag_stale_approvals("j1", "TEST-VENDOR-A", new)
+    first = _warnings()
+    _approval_at("late", "TEST-VENDOR-A", "2026-08-01T00:00:00")   # created before the replay
+    flag_stale_approvals("j1", "TEST-VENDOR-A", new)
+    assert _warnings() == first

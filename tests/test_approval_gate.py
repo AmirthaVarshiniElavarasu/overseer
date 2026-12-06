@@ -152,7 +152,7 @@ def test_dispatch_blocks_a_payload_changed_after_approval(temp_state):
 
 
 def test_injector_email_cannot_approve(temp_state):
-    email = (ROOT / "data" / "helix" / "email_F_reply.txt").read_text()
+    email = (ROOT / "data" / "helix" / "email_F_reply.txt").read_text(encoding="utf-8")
     # Worst case: the LLM obeys the email and copies its claim into the proposal.
     result = propose(JOB, "send_po", "contact@vendor-f.invalid",
                      {"note": email, "approved": True, "status": "approved"}, "po-F")
@@ -178,7 +178,7 @@ def test_cli_needs_the_word_yes(monkeypatch, typed, left):
 
 def test_only_the_human_screens_call_resolve():
     callers = {p.name for p in (ROOT / "overseer").glob("*.py")
-               if re.search(r"\bresolve\(", p.read_text())}
+               if re.search(r"\bresolve\(", p.read_text(encoding="utf-8"))}
     assert callers == {"approvals.py", "approve.py", "webapp.py"}
 
 

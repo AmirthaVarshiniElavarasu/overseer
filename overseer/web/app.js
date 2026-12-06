@@ -136,13 +136,15 @@ function toast(text, kind = "ok") {
 const tag = (text, kind) => el("span", { class: "tag " + kind }, text);
 const money = (n) => n === null ? "needs a date first" : "INR " + Number(n).toLocaleString("en-IN");
 
-function statTile(label, value, kind = "") {
+function statTile(label, value, kind = "", onclick = null, headline = "") {
   const valEl = el("div", { class: "stat-value" }, "0");
   animateCount(valEl, value);
-  return el("div", { class: "stat-tile " + kind },
+  return el("div", { class: "stat-tile " + kind + (onclick ? " clickable" : ""), onclick },
     el("div", { class: "stat-accent" }),
     valEl,
-    el("div", { class: "stat-label" }, label));
+    el("div", { class: "stat-label" }, label),
+    headline ? el("div", { class: "stat-head" }, headline) : null,
+    onclick ? el("div", { class: "stat-more" }, "Open ranked list \u2192") : null);
 }
 
 function animateCount(el, target) {
@@ -404,6 +406,250 @@ function sharedCard(s) {
     el("p", { class: "note" }, "Assumed: 56-day stoppage, 20% probability."));
 }
 
+// ── NEEDS ATTENTION ───────────────────────────────────────────────────────────
+
+function attentionList(view) {
+  const st = view.status, info = view.vendor_info || {};
+  const nm = (c) => (info[c] || {}).name || c;
+  const items = [];
+  view.approvals.filter((a) => a.status === "pending").forEach((a) =>
+    items.push(["bad", `Approval waiting: ${a.description}`, "approvals"]));
+  st.clocks.filter((c) => c.status === "fired").forEach((c) =>
+    items.push(["bad", `${CLOCK_NAMES[c.name] || c.name.replaceAll("_", " ")} — ${nm(c.vendor)} (${c.due_date})`, null]));
+  st.forecasts.filter((f) => f.status === "cannot_match").forEach((f) =>
+    items.push(["warn", `${nm(f.vendor)} has no firm delivery date`, "vendor:" + f.vendor]));
+  st.forecasts.filter((f) => f.status === "flag").forEach((f) =>
+    items.push(["warn", `${nm(f.vendor)} is at risk` + (f.spare_days !== null ? ` (${f.spare_days} days spare)` : ""), "vendor:" + f.vendor]));
+  (st.shared_suppliers || []).forEach((s) =>
+    items.push(["warn", `${s.sub} supplies ${s.vendors.map(nm).join(" and ")}`, null]));
+  if (!items.length) return el("div", { class: "attn ok" }, "✓ Nothing needs your attention right now.");
+  return el("div", { class: "attn-box" },
+    el("div", { class: "attn-title" }, `Needs your attention (${items.length})`),
+    ...items.slice(0, 8).map(([k, text, tab]) =>
+      el("div", { class: "attn-item " + k, onclick: tab ? () => openPanel(tab) : null },
+        el("span", {}, k === "bad" ? "●" : "▲"), el("span", {}, text))));
+}
+
+function summaryLine(view) {
+  const st = view.status, total = st.forecasts.length;
+  const soon = st.clocks.filter((c) => c.status !== "fired" && c.due_date)
+    .map((c) => Math.round((new Date(c.due_date + "T00:00:00") - new Date(st.date + "T00:00:00")) / 864e5))
+    .filter((d) => d >= 0).sort((a, b) => a - b)[0];
+  return `${st.at_risk.length} of ${total} vendors at risk` +
+    (soon !== undefined ? `. Next deadline in ${soon} day${soon !== 1 ? "s" : ""}.` : ".");
+}
+
+// ── OVERVIEW DRILL-DOWN PANELS ────────────────────────────────────────────────
+
+let ovPanel = null;   // null | "risk" | "approvals" | "delivered" | "dups" | "vendor:<code>"
+
+function openPanel(name) { ovPanel = name; lastView = ""; refresh(); window.scrollTo(0, 0); }
+
+function panelShell(title, subtitle, ...content) {
+  return [
+    el("button", { class: "btn ghost sm back-btn", onclick: () => openPanel(null) }, "← Back to overview"),
+    el("h2", { class: "section" }, title),
+    subtitle ? el("p", { class: "dim small" }, subtitle) : null,
+    ...content,
+  ];
+}
+
+const clip = (t, n) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
+const daysBetween = (a, b) => Math.round((new Date(a + "T00:00:00") - new Date(b + "T00:00:00")) / 864e5);
+
+// Risk score 0-100. Plain arithmetic on the forecast, shared suppliers and clocks.
+function vendorRisk(f, st) {
+  let score = 0;
+  if (f.status === "cannot_match") score += 70;
+  else if (f.status === "flag") score += 45;
+  if (f.spare_days !== null && f.spare_days !== undefined) {
+    if (f.spare_days < 0) score += 25;
+    else if (f.spare_days < 14) score += 15;
+    else if (f.spare_days < 30) score += 8;
+  }
+  score += Math.min(20, Math.max(0, Math.round((f.slip_ratio - 1) * 50)));
+  if ((st.shared_suppliers || []).some((x) => x.vendors.includes(f.vendor))) score += 15;
+  if (st.clocks.some((c) => c.vendor === f.vendor && c.status === "fired")) score += 20;
+  score = Math.min(100, score);
+  const level = score >= 70 ? ["Critical", "bad"] : score >= 45 ? ["High", "warn"]
+              : score >= 20 ? ["Medium", "warn"] : ["Low", "ok"];
+  return { score, label: level[0], kind: level[1] };
+}
+
+function rankedVendors(view) {
+  const st = view.status;
+  return st.forecasts.map((f) => ({ f, risk: vendorRisk(f, st) }))
+    .sort((a, b) => b.risk.score - a.risk.score || (a.f.spare_days ?? -9999) - (b.f.spare_days ?? -9999));
+}
+
+function scoreBar(score, kind) {
+  return el("div", { class: "score-bar" }, el("div", { class: "score-fill " + kind, style: `width:${score}%` }));
+}
+
+function riskFactors(f, st, view) {
+  const out = [];
+  if (f.status === "cannot_match") out.push(["bad", "No firm delivery date in any document, so it cannot be forecast"]);
+  if (f.status === "flag") {
+    if (f.spare_days !== null && f.spare_days < 0) out.push(["bad", `Forecast ${Math.abs(f.spare_days)} days after the energization date`]);
+    else if (f.spare_days !== null) out.push(["warn", `Only ${f.spare_days} days of buffer before energization`]);
+    else out.push(["warn", "Flagged by the forecast"]);
+  }
+  if (f.slip_ratio > 1) out.push(["warn", `History of slipping: lead time grows x${f.slip_ratio.toFixed(2)}`]);
+  (st.shared_suppliers || []).filter((x) => x.vendors.includes(f.vendor)).forEach((x) =>
+    out.push(["warn", `Shares ${x.sub} with ${x.vendors.filter((v) => v !== f.vendor).join(", ")}`]));
+  st.clocks.filter((c) => c.vendor === f.vendor && c.status === "fired").forEach((c) =>
+    out.push(["bad", `Deadline fired: ${(CLOCK_NAMES[c.name] || c.name.replaceAll("_", " ")).toLowerCase()}`]));
+  return out;
+}
+
+function riskPanel(view) {
+  const st = view.status, info = view.vendor_info || {};
+  const all = rankedVendors(view);
+  const atRisk = all.filter((r) => r.f.status !== "match" || r.risk.score >= 20);
+  const ok = all.filter((r) => !atRisk.includes(r));
+  const count = (lbl) => atRisk.filter((r) => r.risk.label === lbl).length;
+  const card = (r, i) =>
+    el("div", { class: "rank-card clickable " + r.risk.kind, onclick: () => openPanel("vendor:" + r.f.vendor) },
+      el("div", { class: "rank-no" }, "#" + (i + 1)),
+      el("div", { class: "rank-main" },
+        el("div", { class: "vc-head" },
+          el("div", {}, el("div", { class: "vc-name" }, (info[r.f.vendor] || {}).name || r.f.vendor),
+                        el("div", { class: "vc-code" }, r.f.vendor)),
+          el("div", { class: "rank-score " + r.risk.kind }, el("b", {}, r.risk.score), el("span", {}, r.risk.label))),
+        scoreBar(r.risk.score, r.risk.kind),
+        ...riskFactors(r.f, st, view).map(([k, t]) => el("div", { class: "risk-factor " + k }, "• " + t)),
+        el("div", { class: "vc-row" }, el("span", { class: "vc-label" }, "Delivery"),
+          el("span", { class: "vc-val" }, `${r.f.quoted_date || "no date"} → ${r.f.adjusted_date || "no date"}`)),
+        el("div", { class: "vc-row" }, el("span", { class: "vc-label" }, "Value of asking"),
+          el("span", { class: "vc-val" }, money(r.f.question_value_inr)))));
+  return panelShell(`Vendor risk ranking (${all.length} vendors)`,
+    "Score 0 to 100 from forecast status, buffer days, slip history, shared suppliers and fired clocks. Highest risk first.",
+    el("div", { class: "rank-summary" },
+      ...["Critical", "High", "Medium"].map((l) =>
+        el("div", { class: "rs-pill " + (l === "Critical" ? "bad" : "warn") }, el("b", {}, count(l)), " " + l)),
+      el("div", { class: "rs-pill ok" }, el("b", {}, ok.length), " On track")),
+    el("h2", { class: "section" }, `At risk (${atRisk.length})`),
+    ...(atRisk.length ? atRisk.map(card) : [el("div", { class: "attn ok" }, "No vendors at risk.")]),
+    ok.length ? el("h2", { class: "section" }, `On track (${ok.length})`) : null,
+    ...ok.map((r, i) => card(r, atRisk.length + i)));
+}
+
+function clocksPanel(view) {
+  const st = view.status, info = view.vendor_info || {};
+  const rows = st.clocks.filter((c) => c.due_date)
+    .map((c) => ({ c, d: daysBetween(c.due_date, st.date) }))
+    .sort((a, b) => a.d - b.d);
+  const kindOf = (r) => r.c.status === "fired" || r.d < 0 ? "bad" : r.d <= 30 ? "warn" : "ok";
+  return panelShell(`Deadlines ranked by time left (${rows.length})`,
+    "Nearest deadline first. Click a row for the vendor.",
+    ...(rows.length ? rows.map((r, i) =>
+      el("div", { class: "rank-card clickable " + kindOf(r), onclick: () => openPanel("vendor:" + r.c.vendor) },
+        el("div", { class: "rank-no" }, "#" + (i + 1)),
+        el("div", { class: "rank-main" },
+          el("div", { class: "vc-head" },
+            el("div", {}, el("div", { class: "vc-name" }, CLOCK_NAMES[r.c.name] || r.c.name.replaceAll("_", " ")),
+                          el("div", { class: "vc-code" }, ((info[r.c.vendor] || {}).name || r.c.vendor) + " \u00b7 " + r.c.due_date)),
+            el("div", { class: "rank-score " + kindOf(r) },
+              el("b", {}, Math.abs(r.d)), el("span", {}, r.d < 0 ? "days overdue" : "days left"))),
+          scoreBar(Math.max(0, Math.min(100, 100 - r.d / 3)), kindOf(r)))))
+      : [emptyMsg("No deadline clocks yet.")]));
+}
+
+function approvalsPanel(view) {
+  const lvl = { "risk-high": 0, "risk-med": 1, "risk-low": 2 };
+  const pend = view.approvals.filter((a) => a.status === "pending").sort((x, y) =>
+    lvl[riskLevel(x.action_type, (x.payload.review || {}).warnings || []).cls]
+    - lvl[riskLevel(y.action_type, (y.payload.review || {}).warnings || []).cls]);
+  const cards = pend.map(approvalCard);
+  keepTyped($("overview"), cards);
+  const done = view.approvals.length - pend.length;
+  return panelShell(`Awaiting your approval (${pend.length})`,
+    "Highest risk first. Only a human can approve: enter your name, the password and type yes.",
+    ...(cards.length ? cards : [el("div", { class: "attn ok" }, "✓ Nothing is waiting for approval.")]),
+    done ? el("p", { class: "dim small" }, `${done} earlier decision${done !== 1 ? "s" : ""} — see the Approvals tab.`) : null);
+}
+
+function msgRows(list) {
+  const statusKind = { sent: "ok", failed: "bad", pending: "warn" };
+  return list.length
+    ? el("div", { class: "card", style: "padding:0;overflow:hidden;" }, el("div", { class: "msg-list" },
+        ...list.map((m) => el("div", { class: "msg-row" },
+          el("span", { class: "msg-type" }, m.action_type.replaceAll("_", " ")),
+          el("div", { class: "msg-info" }, el("div", { class: "msg-to" }, m.recipient),
+            el("div", { class: "msg-text" }, m.payload.message || JSON.stringify(m.payload))),
+          tag(m.status, statusKind[m.status] || "warn")))))
+    : emptyMsg("No messages.");
+}
+
+function deliveredPanel(view) {
+  const info = view.vendor_info || {};
+  const byEmail = {};
+  view.sent.forEach((m) => { byEmail[m.recipient] = (byEmail[m.recipient] || 0) + 1; });
+  const rows = Object.entries(byEmail).sort((x, y) => y[1] - x[1]);
+  const max = rows.length ? rows[0][1] : 1;
+  const nameOf = (email) => (Object.values(info).find((v) => v.email === email) || {}).name || email;
+  return panelShell(`Messages delivered (${view.integrity.delivered})`,
+    "Ranked by number of messages sent to each vendor.",
+    rows.length ? el("div", { class: "card" }, ...rows.map(([email, n], i) =>
+      el("div", { class: "bar-row" },
+        el("span", { class: "bar-rank" }, "#" + (i + 1)),
+        el("span", { class: "bar-name" }, nameOf(email)),
+        el("div", { class: "score-bar grow" }, el("div", { class: "score-fill ok", style: `width:${n / max * 100}%` })),
+        el("span", { class: "bar-n" }, n)))) : null,
+    msgRows(view.sent));
+}
+
+function dupsPanel(view) {
+  const { delivered, unique } = view.integrity;
+  return panelShell(`Duplicates blocked (${delivered - unique})`,
+    "Each outgoing action has a unique idempotency key. A key already sent is never sent again.",
+    el("div", { class: "verdict " + (delivered - unique ? "bad" : "ok") },
+      el("b", {}, delivered - unique === 0 ? "0 duplicates reached a vendor" : `${delivered - unique} duplicate(s) got through`),
+      el("span", {}, `${unique} unique message${unique !== 1 ? "s" : ""} delivered, exactly once each`)),
+    el("div", { class: "card" },
+      el("div", { class: "vc-row" }, el("span", { class: "vc-label" }, "Messages delivered"), el("span", { class: "vc-val" }, delivered)),
+      el("div", { class: "vc-row" }, el("span", { class: "vc-label" }, "Unique keys"), el("span", { class: "vc-val" }, unique)),
+      el("div", { class: "vc-row" }, el("span", { class: "vc-label" }, "Duplicates"), el("span", { class: "vc-val" }, delivered - unique))),
+    dataTable(["Idempotency key", "Action", "Recipient", "Status"],
+      view.sent.map((m) => [m.idempotency_key.slice(0, 16) + "…", m.action_type.replaceAll("_", " "), m.recipient, m.status])));
+}
+
+function vendorPanel(view, code) {
+  const st = view.status, info = (view.vendor_info || {})[code] || {};
+  const f = st.forecasts.find((x) => x.vendor === code);
+  const pend = view.approvals.filter((a) => JSON.stringify(a.payload).includes(code));
+  const cards = pend.map(approvalCard);
+  keepTyped($("overview"), cards);
+  const facts = view.facts.filter((x) => x.vendor === code);
+  return panelShell(info.name || code, `${code}${info.email ? " · " + info.email : ""}`,
+    f ? el("div", { class: "card" },
+      ...riskFactors(f, st, view).map(([k, t]) => el("div", { class: "risk-factor " + k }, "• " + t)),
+      el("div", { class: "vc-row" }, el("span", { class: "vc-label" }, "Quoted → adjusted"), el("span", { class: "vc-val" }, `${f.quoted_date || "—"} → ${f.adjusted_date || "—"}`)),
+      el("div", { class: "vc-row" }, el("span", { class: "vc-label" }, "Days spare"), el("span", { class: "vc-val" }, f.spare_days === null ? "—" : f.spare_days)),
+      el("div", { class: "vc-row" }, el("span", { class: "vc-label" }, "Value of asking"), el("span", { class: "vc-val" }, money(f.question_value_inr))))
+      : emptyMsg("No delivery forecast yet for this vendor."),
+    el("h2", { class: "section" }, "Deadline clocks"),
+    clockCards(st.clocks.filter((c) => c.vendor === code), st.date),
+    el("h2", { class: "section" }, `Approvals (${pend.length})`),
+    ...(cards.length ? cards : [emptyMsg("None.")]),
+    el("h2", { class: "section" }, "Messages"),
+    msgRows(view.sent.filter((m) => m.recipient === info.email)),
+    el("h2", { class: "section" }, "Facts and source text"),
+    facts.length ? dataTable(["Document", "Field", "Value", "Source text"],
+      facts.map((x) => [x.doc_name, x.field, x.value, el("span", { class: "src-quote" }, x.source_text)]))
+      : emptyMsg("No facts extracted yet."));
+}
+
+function overviewPanel(view) {
+  if (ovPanel === "risk") return riskPanel(view);
+  if (ovPanel === "clocks") return clocksPanel(view);
+  if (ovPanel === "approvals") return approvalsPanel(view);
+  if (ovPanel === "delivered") return deliveredPanel(view);
+  if (ovPanel === "dups") return dupsPanel(view);
+  if (ovPanel && ovPanel.startsWith("vendor:")) return vendorPanel(view, ovPanel.slice(7));
+  return null;
+}
+
 // ── OVERVIEW TAB ──────────────────────────────────────────────────────────────
 
 function overview(view) {
@@ -429,17 +675,38 @@ function overview(view) {
     onchange: (e) => { day = Number(e.target.value) || null; refresh(); },
   });
 
+  const info0 = view.vendor_info || {};
+  const nameOf = (c) => (info0[c] || {}).name || c;
+  const topRisk = rankedVendors(view).find((r) => r.f.status !== "match" || r.risk.score >= 20);
+  const lvlRank = { "risk-high": 0, "risk-med": 1, "risk-low": 2 };
+  const oldestPending = view.approvals.filter((a) => a.status === "pending").sort((x, y) =>
+    lvlRank[riskLevel(x.action_type, (x.payload.review || {}).warnings || []).cls]
+    - lvlRank[riskLevel(y.action_type, (y.payload.review || {}).warnings || []).cls])[0];
+  const soonClocks = st.clocks.filter((c) => c.due_date && st.date !== "—")
+    .map((c) => ({ c, d: daysBetween(c.due_date, st.date) }))
+    .filter((r) => r.d <= 30).sort((a, b) => a.d - b.d);
+
+  const panel = overviewPanel(view);
+  if (panel) { $("overview").replaceChildren(...panel.filter(Boolean)); return; }
+
   $("overview").replaceChildren(
 
     // Deadline hero
     deadlineHero(st.energization, st.date),
 
-    // Status tiles
+    el("p", { class: "summary-line" }, summaryLine(view)),
     el("div", { class: "tiles" },
-      statTile("vendors at risk",    st.at_risk.length, st.at_risk.length ? "warn" : ""),
-      statTile("awaiting approval",  pending,            pending ? "warn" : ""),
-      statTile("messages delivered", delivered),
-      statTile("duplicates blocked", dups,               dups ? "bad" : "ok")),
+      statTile("vendors at risk", st.at_risk.length, st.at_risk.length ? "warn" : "", () => openPanel("risk"),
+        topRisk ? `Worst: ${nameOf(topRisk.f.vendor)} (${topRisk.risk.score})` : "None at risk"),
+      statTile("awaiting approval", pending, pending ? "warn" : "", () => openPanel("approvals"),
+        pending ? `Top: ${clip(oldestPending.description, 36)}` : "Nothing waiting"),
+      statTile("deadlines within 30 days", soonClocks.length, soonClocks.length ? "warn" : "", () => openPanel("clocks"),
+        soonClocks.length ? `${CLOCK_NAMES[soonClocks[0].c.name] || soonClocks[0].c.name.replaceAll("_", " ")}: ${soonClocks[0].d < 0 ? Math.abs(soonClocks[0].d) + "d overdue" : soonClocks[0].d === 0 ? "today" : "in " + soonClocks[0].d + "d"}` : "None soon"),
+      statTile("messages delivered", delivered, "", () => openPanel("delivered"),
+        delivered ? "Ranked by vendor" : "None sent yet"),
+      statTile("duplicates blocked", dups, dups ? "bad" : "ok", () => openPanel("dups"),
+        dups ? "Investigate now" : "Exactly-once holds")),
+    attentionList(view),
 
     // Deadline clocks — moved to top per requirements
     el("h2", { class: "section" }, "Deadline clocks"),
@@ -469,19 +736,6 @@ function overview(view) {
     el("h2", { class: "section" }, "Delivery timeline"),
     el("div", { class: "gantt-wrap" }, ganttChart(st.forecasts, st.energization, st.date)),
 
-    // Forecast table
-    el("h2", { class: "section" }, "Vendor forecast detail"),
-    dataTable(
-      ["Vendor", "State", "Quoted", "Adjusted", "Days spare", "Slip ×", "Value of asking"],
-      st.forecasts.map((f) => [
-        f.vendor,
-        tag(riskWord[f.status], riskKind[f.status]),
-        f.quoted_date   || "—",
-        f.adjusted_date || "—",
-        f.spare_days === null ? "—" : String(f.spare_days),
-        "×" + f.slip_ratio.toFixed(2),
-        money(f.question_value_inr),
-      ])),
     el("p", { class: "note" },
       "Spare days vs original 1 Jun 2027. Delay/mitigation costs are assumed. Delivery history is synthetic."),
   );
@@ -495,14 +749,16 @@ function riskLevel(actionType, warnings) {
   return                                                       { label: "LOW RISK",    cls: "risk-low"  };
 }
 
-function approvals(view) {
-  const pending = view.approvals.filter((a) => a.status === "pending").length;
-  $("count").hidden = !pending;
-  $("count").textContent = pending;
+function keepTyped(container, cards) {
+  const typed = new Map([...container.querySelectorAll("input")]
+    .map((i) => [i.dataset.key, i.value]));
+  for (const card of cards)
+    for (const inp of card.querySelectorAll("input"))
+      inp.value = typed.get(inp.dataset.key) || "";
+}
 
-  const statusKind = { pending: "warn", approved: "ok", rejected: "bad", withdrawn: "bad" };
-
-  const cards = view.approvals.map((a) => {
+function approvalCard(a) {
+    const statusKind = { pending: "warn", approved: "ok", rejected: "bad", withdrawn: "bad" };
     const review   = a.payload.review || {};
     const inner    = a.payload.payload || {};
     const warnings = review.warnings || [];
@@ -557,14 +813,15 @@ function approvals(view) {
       noteEl));
 
     return card;
-  });
+}
 
-  // Preserve typed values across redraws
-  const typed = new Map([...$("approvals").querySelectorAll("input")]
-    .map((i) => [i.dataset.key, i.value]));
-  for (const card of cards)
-    for (const inp of card.querySelectorAll("input"))
-      inp.value = typed.get(inp.dataset.key) || "";
+function approvals(view) {
+  const pending = view.approvals.filter((a) => a.status === "pending").length;
+  $("count").hidden = !pending;
+  $("count").textContent = pending;
+
+  const cards = view.approvals.map(approvalCard);
+  keepTyped($("approvals"), cards);
 
   const rule3Banner = el("div", { class: "rule3-banner" },
     el("div", { class: "r3b-icon" }),
@@ -751,21 +1008,21 @@ function chatDraftCard(draft, msgList) {
   const card = el("div", { class: "chat-draft" },
     el("div", { class: "chat-draft-hdr" },
       el("span", { class: "chat-draft-pill" }, "Email Draft"),
-      el("span", { class: "dim small" }, "Review before sending")),
+      el("span", { class: "dim small" }, "A person approves before it is sent")),
     el("div", { class: "chat-draft-field" },
       el("span", { class: "chat-draft-key" }, "To"),
-      el("span", {}, draft.to_name + " — " + (draft.to_email || "no email on file"))),
+      el("span", {}, draft.to_name + " — " + (draft.to_email || "no vendor chosen"))),
     el("div", { class: "chat-draft-field" },
       el("span", { class: "chat-draft-key" }, "Subject"),
       el("span", {}, draft.subject)),
     el("pre", { class: "chat-draft-body" }, draft.body));
 
-  const sendBtn    = el("button", { class: "btn primary sm" }, "Send");
+  const sendBtn    = el("button", { class: "btn primary sm" }, "Send for approval");
   const discardBtn = el("button", { class: "btn ghost sm" }, "Discard");
   card.append(el("div", { class: "chat-draft-btns" }, sendBtn, discardBtn));
 
   sendBtn.addEventListener("click", async () => {
-    sendBtn.disabled = true; sendBtn.textContent = "Sending…";
+    sendBtn.disabled = true; sendBtn.textContent = "Sending for approval…";
     try {
       const res = await call("/api/chat/email", { draft, job_id: job });
       const cls = res.ok ? "" : " chat-err-bubble";
@@ -773,11 +1030,11 @@ function chatDraftCard(draft, msgList) {
         el("div", { class: "chat-bubble" + cls }, (res.ok ? "✓ " : "✗ ") + res.detail));
       card.closest(".chat-msg").after(result);
       card.closest(".chat-msg").remove();
-      toast(res.ok ? "Email dispatched." : res.detail, res.ok ? "ok" : "warn");
+      toast(res.ok ? "Sent to Approvals." : res.detail, res.ok ? "ok" : "warn");
       if (res.ok) { lastView = ""; refresh(); }
     } catch (err) {
       toast(err.message, "err");
-      sendBtn.disabled = false; sendBtn.textContent = "Send";
+      sendBtn.disabled = false; sendBtn.textContent = "Send for approval";
     }
   });
 

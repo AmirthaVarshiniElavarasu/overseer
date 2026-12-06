@@ -184,7 +184,7 @@ def test_start_stop_and_one_runner_at_a_time(client, monkeypatch):
 def test_page_loads_nothing_from_the_internet_and_never_writes_html():
     web = ROOT / "overseer" / "web"
     for path in web.iterdir():
-        text = path.read_text().replace("http://www.w3.org/2000/svg", "")
+        text = path.read_text(encoding="utf-8").replace("http://www.w3.org/2000/svg", "")
         assert not re.search(r"https?://", text), path.name
         assert "innerHTML" not in text and "insertAdjacentHTML" not in text, path.name
 
@@ -198,7 +198,7 @@ def test_page_is_served_with_a_content_policy(client):
 
 
 def test_approval_cards_warn_about_a_lapsed_quote():
-    source = (Path(__file__).parent.parent / "overseer" / "webapp.py").read_text()
+    source = (Path(__file__).parent.parent / "overseer" / "webapp.py").read_text(encoding="utf-8")
     assert "live_warnings" in source
 
 
@@ -275,3 +275,15 @@ def client_upload_raw(client, job_id, vendor, filename, content):
 def test_upload_rejects_bad_extension(authed):
     r = _upload(authed, "web-upload", "TEST-VENDOR-A", "file.exe", "data")
     assert r.status_code == 400
+
+
+def test_the_page_script_is_valid_javascript():
+    """A syntax error stops the whole page: nothing, not even sign-in, would work."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    script = ROOT / "overseer" / "web" / "app.js"
+    done = subprocess.run([node, "--check", str(script)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

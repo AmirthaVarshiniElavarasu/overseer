@@ -25,7 +25,7 @@ def _parse(path: Path, modified: int) -> str:
             return "\n".join(page.extract_text() or "" for page in pdf.pages)
     if path.suffix == ".docx":
         return "\n".join(p.text for p in Document(path).paragraphs)
-    return path.read_text()
+    return path.read_text(encoding="utf-8")
 
 
 def chunk(text: str, size: int = 500, overlap: int = 50) -> list:
