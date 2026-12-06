@@ -27,7 +27,7 @@ def _cache_key(model: str, prompt: str) -> str:
 
 def _load_cache() -> dict:
     if CACHE_FILE.exists():
-        return json.loads(CACHE_FILE.read_text())
+        return json.loads(CACHE_FILE.read_text(encoding="utf-8"))
     return {}
 
 
@@ -35,7 +35,7 @@ def _save_cache(cache: dict):
     CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
     # Write then rename, so a kill cannot leave a half-written cache.
     tmp = CACHE_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cache, indent=2))
+    tmp.write_text(json.dumps(cache, indent=2), encoding="utf-8")
     os.replace(tmp, CACHE_FILE)
 
 

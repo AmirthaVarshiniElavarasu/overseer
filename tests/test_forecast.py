@@ -24,7 +24,7 @@ def fact(field, value, vendor="TEST-VENDOR-X"):
 def test_ratios_are_calculated_from_history(tmp_path):
     path = tmp_path / "h.csv"
     path.write_text("vendor,order_ref,quoted_days,actual_days\n"
-                    "V,1,100,120\nV,2,50,70\n")
+                    "V,1,100,120\nV,2,50,70\n", encoding="utf-8")
     assert slip_ratio(load_history(path)["V"]) == pytest.approx(1.3)
 
 

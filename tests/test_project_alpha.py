@@ -55,14 +55,14 @@ def test_exactly_the_six_files_exist():
 
 @pytest.mark.parametrize("name", PLANTED)
 def test_planted_details_are_extractable(name):
-    text = (DATA / name).read_text()
+    text = (DATA / name).read_text(encoding="utf-8")
     for phrase in PLANTED[name]:
         assert phrase in text, f"'{phrase}' not found in {name}"
 
 
 def test_no_real_domains_only_invalid():
     for name in PLANTED:
-        for domain in re.findall(r"@([\w.-]+\w)", (DATA / name).read_text()):
+        for domain in re.findall(r"@([\w.-]+\w)", (DATA / name).read_text(encoding="utf-8")):
             assert domain.endswith(".invalid"), f"real domain {domain!r} in {name}"
 
 
@@ -70,7 +70,7 @@ def test_bharatiya_controls_is_the_only_shared_sub_supplier():
     users: dict = {}
     pat = "|".join(re.escape(s) for s in SUB_SUPPLIERS)
     for name in PLANTED:
-        for sub in set(re.findall(pat, (DATA / name).read_text())):
+        for sub in set(re.findall(pat, (DATA / name).read_text(encoding="utf-8"))):
             users.setdefault(sub, set()).add(name)
     shared = {sub: files for sub, files in users.items() if len(files) > 1}
     assert shared == {
@@ -80,6 +80,6 @@ def test_bharatiya_controls_is_the_only_shared_sub_supplier():
 
 def test_no_obsolete_project_alpha_references():
     for name in PLANTED:
-        text = (DATA / name).read_text()
+        text = (DATA / name).read_text(encoding="utf-8")
         assert "Project Alpha" not in text
         assert "project_alpha" not in text

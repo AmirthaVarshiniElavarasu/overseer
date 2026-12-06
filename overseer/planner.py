@@ -13,7 +13,7 @@ _VENDOR_DB: dict = {}
 def _load_vendor_db() -> dict:
     global _VENDOR_DB
     if not _VENDOR_DB and _VENDORS_FILE.exists():
-        with open(_VENDORS_FILE) as fh:
+        with open(_VENDORS_FILE, encoding="utf-8") as fh:
             _VENDOR_DB = json.load(fh)
     return _VENDOR_DB
 

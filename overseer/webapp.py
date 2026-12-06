@@ -11,19 +11,17 @@ Both modes use the same cookie key overseer_session.
 Rule 3: Irreversible actions still need a human at the approval form.
 """
 import argparse
+import hashlib
 import hmac
 import json
 import os
 import re
 import secrets
-import smtplib
 import subprocess
 import sys
 import threading
 import uuid
 from datetime import datetime, timezone
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -32,13 +30,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
-from overseer.approvals import resolve
+from overseer.approvals import propose, resolve
 from overseer.clocks import live_warnings
 from overseer.daily_loop import DAYS, AlreadyRunning, job_lock, process_document
 from overseer.db import get_conn, init_db
 from overseer.mailbox import Mailbox
 from overseer.outbox import dispatch_pending
 from overseer import reader
+from overseer.planner import _load_vendor_db
 from overseer.status import daily_status
 
 ROOT = Path(__file__).parent.parent
@@ -178,32 +177,6 @@ def _build_email_draft(message: str, ctx: dict, job_id: str) -> dict:
                "Please respond at your earliest convenience.\n\nKind regards,\nProject Helix Team")
     return {"subject": subject, "body": body, "to_email": to_email,
             "to_name": to_name, "vendor_code": vendor_code}
-
-
-def _do_send_email(to_email: str, subject: str, body: str) -> dict:
-    host     = os.getenv("OVERSEER_SMTP_HOST", "")
-    user     = os.getenv("OVERSEER_SMTP_USER", "")
-    password = os.getenv("OVERSEER_SMTP_PASS", "")
-    if host and user and password:
-        port     = int(os.getenv("OVERSEER_SMTP_PORT", "587"))
-        from_addr = os.getenv("OVERSEER_SMTP_FROM", user)
-        try:
-            msg = MIMEMultipart()
-            msg["From"], msg["To"], msg["Subject"] = from_addr, to_email, subject
-            msg.attach(MIMEText(body, "plain"))
-            with smtplib.SMTP(host, port, timeout=10) as s:
-                s.starttls()
-                s.login(user, password)
-                s.sendmail(from_addr, to_email, msg.as_string())
-            return {"method": "smtp", "ok": True, "detail": f"Sent to {to_email} via {host}"}
-        except Exception as exc:
-            return {"method": "smtp", "ok": False, "detail": str(exc)}
-    if to_email.endswith(".invalid"):
-        return {"method": "synthetic", "ok": True,
-                "detail": "Logged to synthetic mailbox (vendor address is .invalid — no real email sent)"}
-    return {"method": "none", "ok": False,
-            "detail": ("SMTP not configured. Set OVERSEER_SMTP_HOST, OVERSEER_SMTP_USER, "
-                       "OVERSEER_SMTP_PASS to send real emails.")}
 
 
 COOKIE = "overseer_session"
@@ -681,6 +654,8 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             "stopped_by_you": runner["job"] == job_id and runner["stopped"],
             "problem": _problem() if failed else None,
             "status": daily_status(job_id, day_p),
+            "vendor_info": {k: {"name": v.get("name", k), "email": v.get("email", "")}
+                            for k, v in _load_vendor_db().items()},
             "approvals": approvals_list, "sent": sent,
             "integrity": {"delivered": len(delivered), "unique": len(set(delivered))},
             "facts": _rows("SELECT vendor, doc_name, field, value, source_text FROM facts"
@@ -690,7 +665,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         })
 
     def _problem() -> str:
-        text = _log_path().read_text(errors="replace") if _log_path().exists() else ""
+        text = _log_path().read_text(encoding="utf-8", errors="replace") if _log_path().exists() else ""
         return "\n".join(text.strip().splitlines()[-4:]) or "the runner stopped"
 
     # ── APPROVALS ────────────────────────────────────────────────────────────
@@ -889,23 +864,34 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         job_id   = body.get("job_id", "").strip()
         if not isinstance(draft, dict):
             return _error("draft object required", 400)
-        to_email = str(draft.get("to_email") or "").strip()
-        subject  = str(draft.get("subject") or "").strip()[:200]
-        body_txt = str(draft.get("body") or "").strip()[:5000]
-        if not subject or not body_txt:
+        vendor = _load_vendor_db().get(str(draft.get("vendor_code") or ""))
+        if not vendor or not vendor.get("email"):
+            return _error("choose one of the project's vendors", 400)
+        subject = str(draft.get("subject") or "").strip()[:200]
+        message = str(draft.get("body") or "").strip()[:5000]
+        if not subject or not message:
             return _error("subject and body required", 400)
-        result = _do_send_email(to_email, subject, body_txt)
-        if job_id:
+        if not job_id or not _rows("SELECT 1 FROM jobs WHERE id=?", job_id):
+            return _error("start or choose a job first", 404)
+        ref = "chat-" + hashlib.sha256(json.dumps([subject, message]).encode()).hexdigest()[:16]
+        result = propose(
+            job_id, "send_email", vendor["email"], {"subject": subject, "message": message}, ref,
+            review={"warnings": ["Written by the chat assistant from a typed request. "
+                                 "Check the wording and the recipient before approving."]})
+        if result["status"] == "needs_approval":
             conn = get_conn()
             with conn:
                 conn.execute(
                     "INSERT INTO action_log (id, job_id, day, action, detail, created_at)"
                     " VALUES (?, ?, 0, 'chatbot_email', ?, ?)",
                     (str(uuid.uuid4()), job_id,
-                     f"Email to {to_email or 'unknown'}: {subject}",
+                     f"Draft to {vendor['email']} sent for approval: {subject}",
                      datetime.now(timezone.utc).isoformat()))
             conn.close()
-        return _reply({"ok": result["ok"], "method": result["method"], "detail": result["detail"]})
+        waiting = result["status"] == "needs_approval"
+        return _reply({"ok": waiting, "waiting_for_approval": waiting, "detail": (
+            "Sent to the Approvals tab. Nothing leaves until a person approves it."
+            if waiting else result["answer"])})
 
     # ── STATIC / PAGE ─────────────────────────────────────────────────────────
 
