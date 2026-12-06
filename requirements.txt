@@ -12,3 +12,4 @@ reportlab
 starlette
 uvicorn
 httpx
+bcrypt

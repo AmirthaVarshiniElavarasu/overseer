@@ -1,13 +1,14 @@
 """
-overseer/webapp.py — the Overseer app, served to this computer only.
+overseer/webapp.py — the Overseer app.
 
     python -m overseer.webapp
 
-Demo-level protection: one shared password, sessions kept in memory, no user
-accounts. It listens on 127.0.0.1 and must not be exposed to a network.
+Two auth modes:
+  User mode   — when the users table has at least one user (bcrypt username+password).
+  Demo mode   — when no users exist (single shared password, used by tests).
 
-Approving here still needs a person: their name, the word yes and the password.
-No model, document or agent interface can reach this decision.
+Both modes use the same cookie key overseer_session.
+Rule 3: Irreversible actions still need a human at the approval form.
 """
 import argparse
 import hmac
@@ -41,7 +42,7 @@ from overseer import reader
 from overseer.status import daily_status
 
 ROOT = Path(__file__).parent.parent
-WEB = Path(__file__).parent / "web"
+WEB  = Path(__file__).parent / "web"
 JOB_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,39}")
 
 # ── CHATBOT HELPERS ──────────────────────────────────────────────────────────
@@ -53,7 +54,6 @@ _EMAIL_RE = re.compile(
 
 
 def _chat_context(job_id: str) -> dict:
-    """Compact DB context for chatbot responses."""
     if not job_id:
         return {"error": "No job selected", "job_id": None}
     conn = get_conn()
@@ -94,7 +94,6 @@ def _chat_context(job_id: str) -> dict:
 
 
 def _smart_reply(message: str, ctx: dict) -> str | None:
-    """Answer common questions directly from DB context (no LLM)."""
     ml = message.lower()
     if any(w in ml for w in ("deadline", "clock", "expir", "due", "storage", "warrant", "notice")):
         clocks = ctx.get("clocks", [])
@@ -142,7 +141,6 @@ def _smart_reply(message: str, ctx: dict) -> str | None:
 
 
 def _build_email_draft(message: str, ctx: dict, job_id: str) -> dict:
-    """Compose an email draft using context + LLM."""
     from overseer.planner import _load_vendor_db
     vendors_db = _load_vendor_db()
     to_email, to_name, vendor_code = "", "Project Team", ""
@@ -150,7 +148,7 @@ def _build_email_draft(message: str, ctx: dict, job_id: str) -> dict:
         name = info.get("name", "")
         if code.lower() in message.lower() or (name and name.lower() in message.lower()):
             to_email = info.get("email", "")
-            to_name = name
+            to_name  = name
             vendor_code = code
             break
     clocks_summary = "".join(
@@ -167,7 +165,7 @@ def _build_email_draft(message: str, ctx: dict, job_id: str) -> dict:
         f"to_name (str), to_email (str). No other text.")
     from overseer import llm as _llm
     try:
-        raw = _llm.call_planner(prompt, json_mode=True)
+        raw  = _llm.call_planner(prompt, json_mode=True)
         data = json.loads(raw)
         if isinstance(data.get("subject"), str) and isinstance(data.get("body"), str):
             return {**data, "to_email": to_email or data.get("to_email", ""),
@@ -175,20 +173,19 @@ def _build_email_draft(message: str, ctx: dict, job_id: str) -> dict:
     except Exception:
         pass
     subject = f"Project Helix – {message[:60]}"
-    body = (f"Dear {to_name},\n\n"
-            f"We are writing regarding Project Helix.\n\n{message}\n\n"
-            "Please respond at your earliest convenience.\n\nKind regards,\nProject Helix Team")
+    body    = (f"Dear {to_name},\n\n"
+               f"We are writing regarding Project Helix.\n\n{message}\n\n"
+               "Please respond at your earliest convenience.\n\nKind regards,\nProject Helix Team")
     return {"subject": subject, "body": body, "to_email": to_email,
             "to_name": to_name, "vendor_code": vendor_code}
 
 
 def _do_send_email(to_email: str, subject: str, body: str) -> dict:
-    """Try SMTP; fall back to synthetic-mailbox note."""
-    host = os.getenv("OVERSEER_SMTP_HOST", "")
-    user = os.getenv("OVERSEER_SMTP_USER", "")
+    host     = os.getenv("OVERSEER_SMTP_HOST", "")
+    user     = os.getenv("OVERSEER_SMTP_USER", "")
     password = os.getenv("OVERSEER_SMTP_PASS", "")
     if host and user and password:
-        port = int(os.getenv("OVERSEER_SMTP_PORT", "587"))
+        port     = int(os.getenv("OVERSEER_SMTP_PORT", "587"))
         from_addr = os.getenv("OVERSEER_SMTP_FROM", user)
         try:
             msg = MIMEMultipart()
@@ -207,6 +204,8 @@ def _do_send_email(to_email: str, subject: str, body: str) -> dict:
     return {"method": "none", "ok": False,
             "detail": ("SMTP not configured. Set OVERSEER_SMTP_HOST, OVERSEER_SMTP_USER, "
                        "OVERSEER_SMTP_PASS to send real emails.")}
+
+
 COOKIE = "overseer_session"
 MAX_FAILURES = 5
 SECURITY_HEADERS = {
@@ -242,21 +241,34 @@ def _error(message, status):
 
 def create_app(password: str, demo: bool = True) -> Starlette:
     init_db()
-    sessions, failures = set(), [0]
-    runner = {"process": None, "job": None, "stopped": False}
-    lock = threading.Lock()
+    # sessions maps token → {username, role, user_id}
+    sessions: dict = {}
+    failures        = [0]
+    runner          = {"process": None, "job": None, "stopped": False}
+    lock            = threading.Lock()
 
     def password_ok(given) -> bool:
         return isinstance(given, str) and hmac.compare_digest(given.encode(), password.encode())
 
+    def _session(request) -> dict | None:
+        return sessions.get(request.cookies.get(COOKIE))
+
     def signed_in(request) -> bool:
-        return request.cookies.get(COOKIE) in sessions
+        return _session(request) is not None
+
+    def _require_role(request, *roles) -> dict | None:
+        """Return session dict if authenticated and role matches, else None."""
+        sess = _session(request)
+        if not sess:
+            return None
+        if roles and sess.get("role") not in roles:
+            return False   # authenticated but wrong role
+        return sess
 
     def our_process_running() -> bool:
         return runner["process"] is not None and runner["process"].poll() is None
 
     def busy() -> bool:
-        """Is any runner working on this database, ours or one from a terminal?"""
         if our_process_running():
             return True
         try:
@@ -269,7 +281,6 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         async def endpoint(request):
             body = {}
             if request.method == "POST":
-                # A custom header cannot be sent cross-site without our permission.
                 if request.headers.get("x-overseer") != "1":
                     return _error("request refused", 403)
                 try:
@@ -282,22 +293,143 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return handler(request, body)
         return endpoint
 
+    # ── AUTH ──────────────────────────────────────────────────────────────────
+
     def login(request, body):
-        if failures[0] >= MAX_FAILURES:
-            return _error("too many wrong passwords: restart the app", 429)
-        if not password_ok(body.get("password")):
-            failures[0] += 1
-            return _error("wrong password", 401)
-        failures[0] = 0
-        token = secrets.token_urlsafe(32)
-        sessions.add(token)
-        response = _reply({"ok": True})
-        response.set_cookie(COOKIE, token, httponly=True, samesite="strict")
-        return response
+        from overseer.auth import users_exist, get_user, check_password
+        if users_exist():
+            # User-mode login
+            if failures[0] >= MAX_FAILURES:
+                return _error("too many failures: restart the app", 429)
+            username = str(body.get("username", "")).strip()
+            pw       = str(body.get("password", ""))
+            user     = get_user(username)
+            if not user or not check_password(pw, user["password_hash"]):
+                failures[0] += 1
+                return _error("wrong credentials", 401)
+            # Reject users who have not completed setup
+            if user["password_hash"] == "!disabled":
+                return _error("account not yet set up — use the setup link", 403)
+            failures[0] = 0
+            token = secrets.token_urlsafe(32)
+            sessions[token] = {
+                "username": user["username"], "role": user["role"], "user_id": user["id"]
+            }
+            response = _reply({"ok": True, "role": user["role"], "username": user["username"]})
+            response.set_cookie(COOKIE, token, httponly=True, samesite="strict")
+            return response
+        else:
+            # Shared-password mode (tests + first-run before any users exist)
+            if failures[0] >= MAX_FAILURES:
+                return _error("too many wrong passwords: restart the app", 429)
+            if not password_ok(body.get("password")):
+                failures[0] += 1
+                return _error("wrong password", 401)
+            failures[0] = 0
+            token = secrets.token_urlsafe(32)
+            sessions[token] = {"username": "demo", "role": "admin", "user_id": None}
+            response = _reply({"ok": True, "role": "admin", "username": "demo"})
+            response.set_cookie(COOKIE, token, httponly=True, samesite="strict")
+            return response
 
     def logout(request, body):
-        sessions.discard(request.cookies.get(COOKIE))
+        sessions.pop(request.cookies.get(COOKIE), None)
         return _reply({"ok": True})
+
+    def me(request, body):
+        sess = _session(request)
+        if not sess:
+            return _error("sign in first", 401)
+        return _reply({"username": sess["username"], "role": sess["role"],
+                       "user_id": sess.get("user_id")})
+
+    # ── SETUP (password configuration via invitation token) ──────────────────
+
+    async def setup_page(request):
+        return FileResponse(WEB / "index.html", headers=SECURITY_HEADERS)
+
+    def do_setup(request, body):
+        from overseer.auth import setup_password
+        token    = str(body.get("token", "")).strip()
+        password_new = str(body.get("password", ""))
+        ok, err  = setup_password(token, password_new)
+        if not ok:
+            return _error(err, 400)
+        return _reply({"ok": True})
+
+    # ── ADMIN ────────────────────────────────────────────────────────────────
+
+    def admin_list_users(request, body):
+        sess = _require_role(request, "admin")
+        if not sess:
+            return _error("sign in first", 401) if sess is None else _error("forbidden", 403)
+        from overseer.auth import list_users, get_org_tree
+        return _reply({"users": list_users(), "tree": get_org_tree()})
+
+    def admin_create_user(request, body):
+        sess = _require_role(request, "admin")
+        if not sess:
+            return _error("sign in first", 401) if sess is None else _error("forbidden", 403)
+        from overseer.auth import create_user, validate_hierarchy
+        username   = str(body.get("username", "")).strip()
+        role       = str(body.get("role", "")).strip()
+        reports_to = body.get("reports_to") or None
+
+        if not username or not role:
+            return _error("username and role required", 400)
+
+        ok, err = validate_hierarchy(role, reports_to)
+        if not ok:
+            return _error(err, 400)
+
+        try:
+            user_id, token = create_user(username, role, reports_to, sess["username"])
+        except ValueError as exc:
+            return _error(str(exc), 400)
+        except Exception as exc:
+            if "UNIQUE" in str(exc):
+                return _error("Username already exists", 409)
+            return _error(str(exc), 500)
+
+        setup_url = f"/setup?token={token}"
+        return _reply({"ok": True, "user_id": user_id, "setup_url": setup_url, "token": token}, 201)
+
+    def admin_update_user(request, body):
+        sess = _require_role(request, "admin")
+        if not sess:
+            return _error("sign in first", 401) if sess is None else _error("forbidden", 403)
+        from overseer.auth import update_user
+        uid = request.path_params["uid"]
+        role       = body.get("role")
+        reports_to = body.get("reports_to")
+        ok, err = update_user(uid, role, reports_to)
+        if not ok:
+            return _error(err, 400)
+        return _reply({"ok": True})
+
+    def admin_delete_user(request, body):
+        sess = _require_role(request, "admin")
+        if not sess:
+            return _error("sign in first", 401) if sess is None else _error("forbidden", 403)
+        from overseer.auth import delete_user
+        uid = request.path_params["uid"]
+        ok, err = delete_user(uid)
+        if not ok:
+            return _error(err, 400)
+        return _reply({"ok": True})
+
+    def admin_reset_token(request, body):
+        sess = _require_role(request, "admin")
+        if not sess:
+            return _error("sign in first", 401) if sess is None else _error("forbidden", 403)
+        from overseer.auth import reset_setup_token
+        uid   = request.path_params["uid"]
+        token = reset_setup_token(uid)
+        if not token:
+            return _error("User not found", 404)
+        return _reply({"ok": True, "token": token, "setup_url": f"/setup?token={token}"})
+
+    # ── JOBS ─────────────────────────────────────────────────────────────────
 
     def jobs(request, body):
         return _reply({"jobs": _rows(
@@ -305,6 +437,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             "mode": "demo (saved model replies)" if demo else "live models"})
 
     def start(request, body):
+        sess = _session(request)
         name, pace = body.get("name"), body.get("pace", 1)
         if not isinstance(name, str) or not JOB_NAME.fullmatch(name):
             return _error("job name: letters, numbers, - and _ (up to 40)", 400)
@@ -315,13 +448,22 @@ def create_app(password: str, demo: bool = True) -> Starlette:
                 return _error("a job is already running", 409)
             command = [sys.executable, "-m", "overseer.main", "--job", name,
                        "--seed", "42", "--pace", str(pace)] + (["--demo"] if demo else [])
-            with open(_log_path(), "w") as log:
+            with open(_log_path(), "w") as log_f:
                 runner.update(job=name, stopped=False, process=subprocess.Popen(
-                    command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT))
+                    command, cwd=ROOT, stdout=log_f, stderr=subprocess.STDOUT))
+        # Record who started the job in action_log
+        if sess and sess.get("username"):
+            conn = get_conn()
+            with conn:
+                conn.execute(
+                    "INSERT OR IGNORE INTO action_log (id, job_id, day, action, detail, created_at)"
+                    " VALUES (?, ?, 0, 'job_started', ?, ?)",
+                    (str(uuid.uuid4()), name, f"Job started by {sess['username']}",
+                     datetime.now(timezone.utc).isoformat()))
+            conn.close()
         return _reply({"ok": True})
 
     def stop(request, body):
-        """SIGKILL, on purpose: resuming afterwards is what the app has to prove."""
         with lock:
             if runner["job"] != request.path_params["job"] or not our_process_running():
                 return _error("this job is not running here", 409)
@@ -332,28 +474,28 @@ def create_app(password: str, demo: bool = True) -> Starlette:
 
     def job_view(request, body):
         job_id = request.path_params["job"]
-        day = request.query_params.get("day")
-        if day is not None:
-            if not day.isdigit() or not 1 <= int(day) <= DAYS:
+        day_p  = request.query_params.get("day")
+        if day_p is not None:
+            if not day_p.isdigit() or not 1 <= int(day_p) <= DAYS:
                 return _error(f"day must be 1 to {DAYS}", 400)
-            day = int(day)
+            day_p = int(day_p)
         job = _rows("SELECT id, status FROM jobs WHERE id=?", job_id)
         if runner["job"] == job_id and runner["process"] is not None:
-            code = runner["process"].poll()
+            code    = runner["process"].poll()
             running = code is None
-            failed = code not in (None, 0) and not runner["stopped"]
+            failed  = code not in (None, 0) and not runner["stopped"]
         else:
             running, failed = False, False
         if not job:
-            if running or failed:    # the runner has not created the job yet
+            if running or failed:
                 return _reply({"starting": running, "running": running,
                                "problem": _problem() if failed else None})
             return _error("no such job", 404)
 
-        approvals = [{**a, "payload": json.loads(a["payload"])} for a in _rows(
+        approvals_list = [{**a, "payload": json.loads(a["payload"])} for a in _rows(
             "SELECT id, action_type, description, payload, status, resolved_at FROM approvals"
             " WHERE job_id=? ORDER BY status!='pending', rowid", job_id)]
-        for item in approvals:
+        for item in approvals_list:
             if item["status"] == "pending":
                 extra = live_warnings({**item, "job_id": job_id,
                                        "payload": json.dumps(item["payload"])})
@@ -364,16 +506,16 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         sent = [{**o, "payload": json.loads(o["payload"])} for o in _rows(
             "SELECT idempotency_key, action_type, recipient, payload, status, sent_at"
             " FROM outbox WHERE job_id=? ORDER BY rowid", job_id)]
-        keys = {o["idempotency_key"] for o in sent}
+        keys      = {o["idempotency_key"] for o in sent}
         delivered = [k for k in Mailbox(_mailbox_path()).delivered_keys() if k in keys]
-        done = _rows("SELECT COUNT(*) AS n FROM plan_steps WHERE job_id=?"
-                     " AND step_number IS NOT NULL AND status='done'", job_id)[0]["n"]
+        done      = _rows("SELECT COUNT(*) AS n FROM plan_steps WHERE job_id=?"
+                          " AND step_number IS NOT NULL AND status='done'", job_id)[0]["n"]
         return _reply({
             "job": job[0], "running": running, "days_done": done, "days": DAYS,
             "stopped_by_you": runner["job"] == job_id and runner["stopped"],
             "problem": _problem() if failed else None,
-            "status": daily_status(job_id, day),
-            "approvals": approvals, "sent": sent,
+            "status": daily_status(job_id, day_p),
+            "approvals": approvals_list, "sent": sent,
             "integrity": {"delivered": len(delivered), "unique": len(set(delivered))},
             "facts": _rows("SELECT vendor, doc_name, field, value, source_text FROM facts"
                            " WHERE job_id=? ORDER BY vendor, doc_name, field, value", job_id),
@@ -385,19 +527,61 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         text = _log_path().read_text(errors="replace") if _log_path().exists() else ""
         return "\n".join(text.strip().splitlines()[-4:]) or "the runner stopped"
 
+    # ── APPROVALS ────────────────────────────────────────────────────────────
+
+    def _can_approve(sess: dict, job_id: str) -> bool:
+        """Check if the session user has approval scope for this job."""
+        role = sess.get("role", "")
+        if role == "admin":
+            return True
+        if role == "manager":
+            # Manager can approve jobs they started
+            rows = _rows(
+                "SELECT id FROM action_log WHERE job_id=? AND action='job_started' AND detail LIKE ?",
+                job_id, f"%by {sess['username']}")
+            return bool(rows)
+        return False   # junior cannot approve
+
     def decide(request, body):
-        decision, name = body.get("decision"), body.get("name")
+        from overseer.auth import users_exist, get_user, check_password as _chk
+        sess = _session(request)
+        if not sess:
+            return _error("sign in first", 401)
+
+        # Role gate: juniors cannot reach this handler
+        if sess.get("role") == "junior":
+            return _error("forbidden", 403)
+
+        decision = body.get("decision")
+        name     = body.get("name")
         if decision not in ("approve", "reject") or body.get("confirm") != "yes":
             return _error("type yes to confirm", 400)
         if not isinstance(name, str) or not name.strip() or len(name) > 60:
             return _error("enter your name", 400)
-        if not password_ok(body.get("password")):
-            return _error("wrong password", 403)
+
+        # Password check: bcrypt against user's own hash in user-mode, shared password in demo-mode
+        given_pw = body.get("password")
+        if users_exist() and sess.get("user_id"):
+            user = get_user(sess["username"])
+            if not user or not _chk(str(given_pw or ""), user["password_hash"]):
+                return _error("wrong password", 403)
+        else:
+            if not password_ok(given_pw):
+                return _error("wrong password", 403)
+
         approval_id = request.path_params["approval"]
         found = _rows("SELECT job_id FROM approvals WHERE id=?", approval_id)
-        if not found or not resolve(approval_id, decision == "approve",
-                                    f"{name.strip()} (web app)"):
+        if not found:
             return _error("this request is not pending", 409)
+
+        # Manager approval scope check
+        if sess.get("role") == "manager" and not _can_approve(sess, found[0]["job_id"]):
+            return _error("you can only approve jobs you started", 403)
+
+        approver_label = f"{name.strip()} (web app, user: {sess['username']})"
+        if not resolve(approval_id, decision == "approve", approver_label):
+            return _error("this request is not pending", 409)
+
         sent_now = False
         if decision == "approve":
             try:
@@ -405,7 +589,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
                     dispatch_pending(found[0]["job_id"], Mailbox(_mailbox_path()))
                 sent_now = True
             except AlreadyRunning:
-                pass    # the running job sends it
+                pass
         return _reply({"ok": True, "sent_now": sent_now})
 
     _ALLOWED_EXTENSIONS = {".txt", ".pdf", ".docx"}
@@ -415,8 +599,8 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return _error("request refused", 403)
         if not signed_in(request):
             return _error("sign in first", 401)
-        job_id = request.path_params["job"]
-        vendor = request.headers.get("x-upload-vendor", "").strip()
+        job_id   = request.path_params["job"]
+        vendor   = request.headers.get("x-upload-vendor", "").strip()
         filename = request.headers.get("x-upload-filename", "").strip()
         if not vendor:
             return _error("X-Upload-Vendor header required", 400)
@@ -425,21 +609,18 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         ext = Path(filename).suffix.lower()
         if ext not in _ALLOWED_EXTENSIONS:
             return _error(f"unsupported file type: {ext or '(none)'}", 400)
-        # Sanitise filename: strip path components
-        filename = Path(filename).name
-        job_rows = _rows("SELECT id FROM jobs WHERE id=?", job_id)
+        filename     = Path(filename).name
+        job_rows     = _rows("SELECT id FROM jobs WHERE id=?", job_id)
         if not job_rows:
             return _error("no such job", 404)
 
-        body = await request.body()
-        # Save to uploads/{job_id}/ — never touches the helix fixture files
+        body_bytes = await request.body()
         upload_dir = ROOT / "data" / "uploads" / job_id
         upload_dir.mkdir(parents=True, exist_ok=True)
         dest = upload_dir / filename
-        dest.write_bytes(body)
+        dest.write_bytes(body_bytes)
         text = reader.read_text(dest)
 
-        # Assign day = max existing day + 1 (or 1 for empty jobs)
         day_rows = _rows("SELECT MAX(day) AS d FROM events WHERE job_id=?", job_id)
         next_day = (day_rows[0]["d"] or 0) + 1
         event_id = f"{job_id}:upload:{filename}"
@@ -453,11 +634,9 @@ def create_app(password: str, demo: bool = True) -> Starlette:
                  json.dumps({"doc_name": filename, "text": text})))
         conn.close()
 
-        # Process immediately (Read + CheckFacts + Truth Recall)
         event = {"vendor": vendor, "doc_name": filename, "text": text}
         from overseer import llm as _llm
         if demo:
-            import os
             os.environ.setdefault("OVERSEER_DEMO", "1")
         facts, conflicts = process_document(
             job_id, event,
@@ -466,6 +645,8 @@ def create_app(password: str, demo: bool = True) -> Starlette:
 
         return _reply({"ok": True, "event_id": event_id, "day": next_day,
                        "facts": facts, "conflicts": conflicts})
+
+    # ── CHAT ─────────────────────────────────────────────────────────────────
 
     def chat(request, body):
         message = body.get("message", "").strip()[:500]
@@ -476,7 +657,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             ctx   = _chat_context(job_id)
             draft = _build_email_draft(message, ctx, job_id)
             preview = (
-                f"I've drafted an email for your review.\n\n"
+                "I've drafted an email for your review.\n\n"
                 f"To: {draft['to_name']} ({draft['to_email'] or 'email not on file'})\n"
                 f"Subject: {draft['subject']}\n\n"
                 f"---\n{draft['body']}\n---\n\n"
@@ -496,15 +677,15 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         try:
             reply = _llm.call_planner(prompt).strip() or (
                 "I found no specific information for that query. "
-                "Try: 'show deadlines', 'what's pending?', 'show vendor facts'.")
+                "Try: 'show deadlines', 'what is pending?', 'show vendor facts'.")
         except Exception as exc:
             reply = (f"AI model unavailable ({exc}). "
-                     "Try: 'show deadlines', 'what's pending?', or 'show vendor facts'.")
+                     "Try: 'show deadlines', 'what is pending?', or 'show vendor facts'.")
         return _reply({"reply": reply, "action": "none"})
 
     def send_chat_email(request, body):
-        draft   = body.get("draft")
-        job_id  = body.get("job_id", "").strip()
+        draft    = body.get("draft")
+        job_id   = body.get("job_id", "").strip()
         if not isinstance(draft, dict):
             return _error("draft object required", 400)
         to_email = str(draft.get("to_email") or "").strip()
@@ -525,26 +706,54 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             conn.close()
         return _reply({"ok": result["ok"], "method": result["method"], "detail": result["detail"]})
 
+    # ── STATIC / PAGE ─────────────────────────────────────────────────────────
+
     def page(name):
         async def endpoint(request):
             return FileResponse(WEB / name, headers=SECURITY_HEADERS)
         return endpoint
 
+    # ── ROUTES ───────────────────────────────────────────────────────────────
+
     routes = [
-        Route("/", page("index.html")),
-        Route("/app.js", page("app.js")),
+        # Static
+        Route("/",          page("index.html")),
+        Route("/admin",     page("index.html")),
+        Route("/setup",     setup_page),
+        Route("/app.js",    page("app.js")),
         Route("/style.css", page("style.css")),
-        Route("/api/login", api(login, public=True), methods=["POST"]),
-        Route("/api/logout", api(logout), methods=["POST"]),
-        Route("/api/jobs", api(jobs), methods=["GET"]),
-        Route("/api/jobs", api(start), methods=["POST"]),
-        Route("/api/jobs/{job}", api(job_view), methods=["GET"]),
-        Route("/api/jobs/{job}/stop", api(stop), methods=["POST"]),
-        Route("/api/jobs/{job}/upload", upload, methods=["POST"]),
+
+        # Auth
+        Route("/api/login",  api(login,  public=True), methods=["POST"]),
+        Route("/api/logout", api(logout),              methods=["POST"]),
+        Route("/api/me",     api(me),                  methods=["GET"]),
+
+        # Setup (public — user completes this before they can log in)
+        Route("/api/setup", api(do_setup, public=True), methods=["POST"]),
+
+        # Admin user management
+        Route("/api/admin/users",        api(admin_list_users),   methods=["GET"]),
+        Route("/api/admin/users",        api(admin_create_user),  methods=["POST"]),
+        Route("/api/admin/users/{uid}",  api(admin_update_user),  methods=["PATCH"]),
+        Route("/api/admin/users/{uid}",  api(admin_delete_user),  methods=["DELETE"]),
+        Route("/api/admin/users/{uid}/reset-token",
+              api(admin_reset_token), methods=["POST"]),
+
+        # Jobs
+        Route("/api/jobs",           api(jobs),     methods=["GET"]),
+        Route("/api/jobs",           api(start),    methods=["POST"]),
+        Route("/api/jobs/{job}",     api(job_view), methods=["GET"]),
+        Route("/api/jobs/{job}/stop",   api(stop),  methods=["POST"]),
+        Route("/api/jobs/{job}/upload", upload,     methods=["POST"]),
+
+        # Approvals
         Route("/api/approvals/{approval}", api(decide), methods=["POST"]),
-        Route("/api/chat", api(chat), methods=["POST"]),
+
+        # Chat
+        Route("/api/chat",       api(chat),            methods=["POST"]),
         Route("/api/chat/email", api(send_chat_email), methods=["POST"]),
     ]
+
     return Starlette(routes=routes, middleware=[
         Middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])])
 

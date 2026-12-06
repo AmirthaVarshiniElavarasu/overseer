@@ -25,6 +25,7 @@ function svg(tag, attrs, text) {
 
 let job = null, day = null, timer = null, lastView = "";
 let actFilter = { type: "", text: "" };
+let currentUser = { username: "demo", role: "admin", user_id: null };
 const IDLE_MS = 4000;
 
 // ── API ──────────────────────────────────────────────────────────────────────
@@ -47,18 +48,60 @@ async function call(path, body) {
 function showLogin() {
   clearTimeout(timer);
   $("app").hidden = true;
+  $("setup-wrap").hidden = true;
   $("login-wrap").hidden = false;
 }
 
+function showSetup() {
+  clearTimeout(timer);
+  $("app").hidden = true;
+  $("login-wrap").hidden = true;
+  $("setup-wrap").hidden = false;
+}
+
+function applyRole(role) {
+  // Show/hide admin nav items based on role
+  const isAdmin = role === "admin";
+  const canApprove = role === "admin" || role === "manager";
+  if ($("nav-admin"))       $("nav-admin").hidden = !isAdmin;
+  if ($("admin-section-hdr")) $("admin-section-hdr").hidden = !isAdmin;
+  if ($("admin-divider"))   $("admin-divider").hidden = !isAdmin;
+  if ($("nav-approvals"))   $("nav-approvals").hidden = !canApprove;
+}
+
 async function showApp() {
+  // Try to get current user info
+  try {
+    const me = await call("/api/me");
+    currentUser = me;
+    if ($("user-display-name")) $("user-display-name").textContent = me.username || "User";
+    if ($("user-role-badge"))   $("user-role-badge").textContent   = me.role || "admin";
+    if ($("user-avatar"))       $("user-avatar").textContent = (me.username || "U")[0].toUpperCase();
+    applyRole(me.role || "admin");
+  } catch (_) {}
+
   const data = await call("/api/jobs");
   $("login-wrap").hidden = true;
+  $("setup-wrap").hidden = true;
   $("app").hidden = false;
-  $("mode").textContent = data.mode;
+  if ($("mode")) $("mode").textContent = data.mode;
   fillJobs(data.jobs);
   if (!job && data.jobs.length) job = data.jobs[0].id;
   if (job) { $("job").value = job; $("name").value = job; }
+  startClock();
   refresh();
+}
+
+function startClock() {
+  function tick() {
+    const el = $("topnav-clock");
+    if (!el) return;
+    const now = new Date();
+    el.textContent = now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })
+      + "  " + now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  }
+  tick();
+  setInterval(tick, 30000);
 }
 
 function fillJobs(jobs) {
@@ -672,6 +715,149 @@ function initChatTab() {
       el("div", { class: "chat-form" }, input, sendBtn)));
 }
 
+// ── NOTIFICATION ROW ─────────────────────────────────────────────────────────
+
+function buildNotifRow(view) {
+  const row = $("notif-row");
+  if (!row) return;
+  const items = [];
+  const st = view.status || {};
+
+  const pendingCount = (view.approvals || []).filter((a) => a.status === "pending").length;
+  if (pendingCount > 0) {
+    items.push({ icon: "⏳", title: `${pendingCount} Pending Approval${pendingCount > 1 ? "s" : ""}`,
+      desc: "Action required from you", cls: "orange" });
+  }
+  const fired = (st.clocks || []).filter((c) => c.status === "fired").length;
+  if (fired > 0) {
+    items.push({ icon: "🔥", title: `${fired} Deadline${fired > 1 ? "s" : ""} Fired`,
+      desc: "Requires immediate action", cls: "red" });
+  }
+  const atRisk = (st.at_risk || []).length;
+  if (atRisk > 0) {
+    items.push({ icon: "⚠", title: `${atRisk} Vendor${atRisk > 1 ? "s" : ""} at Risk`,
+      desc: "Delivery may be delayed", cls: "orange" });
+  }
+  if (!items.length) {
+    row.hidden = true; return;
+  }
+  row.hidden = false;
+  row.replaceChildren(...items.map((n) => {
+    const card = el("div", { class: "notif-card " + n.cls },
+      el("div", { class: "notif-icon" }, n.icon),
+      el("div", { class: "notif-body" },
+        el("div", { class: "notif-title" }, n.title),
+        el("div", { class: "notif-desc"  }, n.desc)),
+      el("button", { class: "notif-dismiss", title: "Dismiss" }, "×"));
+    card.querySelector(".notif-dismiss").addEventListener("click", () => card.remove());
+    return card;
+  }));
+}
+
+// ── ADMIN TAB ─────────────────────────────────────────────────────────────────
+
+async function renderAdminTab() {
+  const pane = $("admin");
+  if (!pane) return;
+  pane.replaceChildren(el("p", { class: "dim small" }, "Loading…"));
+  let data;
+  try {
+    data = await call("/api/admin/users");
+  } catch (err) {
+    pane.replaceChildren(el("p", { class: "err-msg" }, err.message));
+    return;
+  }
+  const users  = data.users  || [];
+  const tree   = data.tree   || [];
+  const counts = { admin: 0, manager: 0, junior: 0 };
+  for (const u of users) counts[u.role] = (counts[u.role] || 0) + 1;
+
+  // Overview tiles
+  const overview = el("div", { class: "admin-overview" },
+    statTile("Total users", users.length),
+    statTile("Admins",      counts.admin,   ""),
+    statTile("Managers",    counts.manager, ""),
+    statTile("Juniors",     counts.junior,  ""));
+
+  // Org tree
+  function buildNode(node) {
+    const roleBadge = el("span", { class: "org-role-badge " + node.role }, node.role);
+    const created   = el("span", { class: "org-created" }, node.created_at ? node.created_at.slice(0, 10) : "");
+    const actions   = el("div", { class: "org-actions" });
+
+    const resetBtn = el("button", { class: "btn ghost xs" }, "Reset link");
+    resetBtn.addEventListener("click", async () => {
+      try {
+        const r = await call("/api/admin/users/" + node.id + "/reset-token", {});
+        const link = location.origin + r.setup_url;
+        toast("New link: " + link, "ok");
+      } catch (e) { toast(e.message, "err"); }
+    });
+
+    const delBtn = el("button", { class: "btn danger xs" }, "Remove");
+    delBtn.addEventListener("click", async () => {
+      if (!confirm("Delete user '" + node.username + "'?")) return;
+      try {
+        await callDEL("/api/admin/users/" + node.id);
+        toast("User deleted.", "ok");
+        renderAdminTab();
+      } catch (e) { toast(e.message, "err"); }
+    });
+    actions.append(resetBtn, delBtn);
+
+    const li = el("li", {},
+      el("span", { class: "org-username" }, node.username),
+      roleBadge, created, actions);
+
+    if (node.children && node.children.length) {
+      li.append(el("ul", {}, ...node.children.map(buildNode)));
+    }
+    return li;
+  }
+
+  const treeEl = el("div", { class: "org-tree" },
+    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "🏢"), "Organisational Hierarchy"),
+    el("ul", {}, ...tree.map(buildNode)));
+
+  // Create user form
+  const unIn  = el("input", { placeholder: "Username", autocomplete: "off" });
+  const roleIn = el("select", {},
+    el("option", { value: "junior" },  "Junior"),
+    el("option", { value: "manager" }, "Manager"),
+    el("option", { value: "admin" },   "Admin"));
+  const repIn = el("select", {},
+    el("option", { value: "" }, "— None (admin only) —"),
+    ...users.map((u) => el("option", { value: u.id }, u.username + " (" + u.role + ")")));
+  const createNote = el("div", { class: "form-note" });
+  const createBtn  = el("button", { class: "btn primary sm" }, "Create user");
+
+  createBtn.addEventListener("click", async () => {
+    createNote.textContent = "";
+    try {
+      const res = await call("/api/admin/users", {
+        username:   unIn.value.trim(),
+        role:       roleIn.value,
+        reports_to: repIn.value || null,
+      });
+      const link = location.origin + res.setup_url;
+      createNote.replaceChildren(
+        el("div", {}, "User created!"),
+        el("div", { class: "setup-link" }, link));
+      unIn.value = "";
+      renderAdminTab();
+    } catch (e) { createNote.textContent = e.message; }
+  });
+
+  const form = el("div", { class: "admin-form" },
+    el("h3", {}, "Create new user"),
+    el("div", { class: "form-row" }, unIn, roleIn, repIn),
+    createBtn, createNote);
+
+  pane.replaceChildren(
+    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "⚙"), "Administration"),
+    overview, treeEl, form);
+}
+
 // ── UPLOAD TAB ───────────────────────────────────────────────────────────────
 
 const VENDORS = ["TEST-VENDOR-A", "TEST-VENDOR-B", "TEST-VENDOR-C",
@@ -762,6 +948,7 @@ function render(view) {
   if (key === lastView) return;
   lastView = key;
 
+  buildNotifRow(view);
   overview(view);
   approvals(view);
   messages(view);
@@ -796,11 +983,31 @@ async function refresh() {
 $("login").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
-    await call("/api/login", { password: $("password").value });
+    const username = $("username") ? $("username").value.trim() : "";
+    await call("/api/login", { username, password: $("password").value });
     $("password").value = "";
+    if ($("username")) $("username").value = "";
     $("login-error").textContent = "";
     await showApp();
   } catch (err) { $("login-error").textContent = err.message; }
+});
+
+$("setup-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const pw1 = $("setup-pw1").value;
+  const pw2 = $("setup-pw2").value;
+  const errEl = $("setup-error");
+  if (pw1 !== pw2) { errEl.textContent = "Passwords do not match"; return; }
+  const params = new URLSearchParams(location.search);
+  const token  = params.get("token") || "";
+  try {
+    await call("/api/setup", { token, password: pw1 });
+    errEl.textContent = "";
+    $("setup-pw1").value = "";
+    $("setup-pw2").value = "";
+    toast("Password set! Please sign in.", "ok");
+    showLogin();
+  } catch (err) { errEl.textContent = err.message; }
 });
 
 $("signout").addEventListener("click", async () => {
@@ -840,10 +1047,30 @@ $("tabs").addEventListener("click", (e) => {
     other.classList.toggle("on", other === btn);
     $(other.dataset.tab).hidden = other !== btn;
   }
+  // Render admin tab on demand when selected
+  if (btn.dataset.tab === "admin") renderAdminTab();
 });
+
+// Admin delete uses DELETE method — small helper
+async function callDEL(path) {
+  const res = await fetch(path, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json", "X-Overseer": "1" },
+    body: JSON.stringify({}),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
 
 // ── BOOT ─────────────────────────────────────────────────────────────────────
 
 initUploadTab();
 initChatTab();
-showApp().catch(showLogin);
+
+// If URL is /setup?token=..., show password-setup form instead of login
+if (location.pathname === "/setup" && new URLSearchParams(location.search).has("token")) {
+  showSetup();
+} else {
+  showApp().catch(showLogin);
+}
