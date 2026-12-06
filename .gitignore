@@ -12,3 +12,6 @@ demo_cache/*.tmp
 Docs/
 web_runner.log
 mcp_runner.log
+
+# local secrets
+.env

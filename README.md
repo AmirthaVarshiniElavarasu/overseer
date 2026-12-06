@@ -21,18 +21,23 @@ You need Python 3.10 or newer, about 20 GB of free disk and an internet connecti
 setup. Everything runs locally afterwards, with no API keys. Linux, macOS and Windows are
 all supported.
 
-**Linux / macOS**
+**Linux / macOS — first time only**
 
 ```bash
 git clone https://github.com/AmirthaVarshiniElavarasu/overseer.git
 cd overseer
 git switch development
-bash setup.sh                 # installs Ollama and three models, then runs the tests
-source .venv/bin/activate
-python -m overseer.webapp     # prints an address and a one-time password
+bash setup.sh          # installs Ollama models, creates .venv, runs tests
+cp .env.example .env   # then edit .env to set port and optional SMTP
 ```
 
-**Windows (PowerShell)**
+**Linux / macOS — every day**
+
+```bash
+bash run.sh            # starts Ollama (if needed) + mail + web app in one shot
+```
+
+**Windows — first time only**
 
 Install [Ollama for Windows](https://ollama.com/download/windows) first, then:
 
@@ -40,14 +45,31 @@ Install [Ollama for Windows](https://ollama.com/download/windows) first, then:
 git clone https://github.com/AmirthaVarshiniElavarasu/overseer.git
 cd overseer
 git switch development
-.\setup.ps1                   # pulls models, installs packages, runs tests
-.\.venv\Scripts\Activate.ps1
-python -m overseer.webapp     # prints an address and a one-time password
+.\setup.ps1            # pulls models, installs packages, runs tests
+Copy-Item .env.example .env   # then edit .env to set port and optional SMTP
 ```
 
-Open the address in a browser, sign in, type a job name and press **▶ Start**. The app uses
-saved model replies by default, so the full 21-day run completes in seconds. Ollama must still
-be running.
+**Windows — every day**
+
+```powershell
+.\run.ps1              # starts Ollama (if needed) + mail + web app in one shot
+```
+
+Or just double-click **`run.bat`** in Explorer.
+
+Open the printed URL in a browser and sign in. The app uses saved model replies by default,
+so the full 21-day run completes in seconds.
+
+**Optional flags**
+
+| Flag | Effect |
+|---|---|
+| `--port 8080` | Run on a different port |
+| `--live` | Use real Ollama LLM calls instead of demo cache |
+
+**Mail / SMTP**  
+Set `OVERSEER_SMTP_*` variables in `.env` to send real emails. Without them the app
+uses a local simulated inbox — all messages stay in `mailbox.db` and nothing is sent.
 
 Without the web app:
 

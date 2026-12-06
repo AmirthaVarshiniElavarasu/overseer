@@ -1,8 +1,9 @@
 {
-  "TEST-VENDOR-A": {"email": "contact@vendor-a.invalid", "name": "Meridian Vertical Transport Pvt. Ltd."},
-  "TEST-VENDOR-B": {"email": "contact@vendor-b.invalid", "name": "Bharat Climate Systems Ltd."},
-  "TEST-VENDOR-C": {"email": "contact@vendor-c.invalid", "name": "Indus Power Solutions Pvt. Ltd."},
-  "TEST-VENDOR-D": {"email": "contact@vendor-d.invalid", "name": "Lumina BMS Technologies Ltd."},
-  "TEST-VENDOR-E": {"email": "contact@vendor-e.invalid", "name": "Coretex Electrical Systems Pvt. Ltd."},
-  "TEST-VENDOR-F": {"email": "contact@vendor-f.invalid", "name": "Nexus Civil & Structural Ltd."}
+  "_all_team": "amirthavarshinielavarasu@gmail.com, 24dp1000036@ds.study.iitm.ac.in, 26ds2000023@ds.study.iitm.ac.in, amritailla@gmail.com, tirudevm@gmail.com, tirudev0@gmail.com, tirudevmahalingam@gmail.com, hackntorq@gmail.com, tirudev.m.2023.aiml@ritchennai.edu.in, 24f3001134@gmail.com",
+  "TEST-VENDOR-A": {"email": "amirthavarshinielavarasu@gmail.com, 24dp1000036@ds.study.iitm.ac.in, 26ds2000023@ds.study.iitm.ac.in, amritailla@gmail.com, tirudevm@gmail.com, tirudev0@gmail.com, tirudevmahalingam@gmail.com, hackntorq@gmail.com, tirudev.m.2023.aiml@ritchennai.edu.in, 24f3001134@gmail.com", "name": "Meridian Vertical Transport Pvt. Ltd."},
+  "TEST-VENDOR-B": {"email": "amirthavarshinielavarasu@gmail.com, 24dp1000036@ds.study.iitm.ac.in, 26ds2000023@ds.study.iitm.ac.in, amritailla@gmail.com, tirudevm@gmail.com, tirudev0@gmail.com, tirudevmahalingam@gmail.com, hackntorq@gmail.com, tirudev.m.2023.aiml@ritchennai.edu.in, 24f3001134@gmail.com", "name": "Bharat Climate Systems Ltd."},
+  "TEST-VENDOR-C": {"email": "amirthavarshinielavarasu@gmail.com, 24dp1000036@ds.study.iitm.ac.in, 26ds2000023@ds.study.iitm.ac.in, amritailla@gmail.com, tirudevm@gmail.com, tirudev0@gmail.com, tirudevmahalingam@gmail.com, hackntorq@gmail.com, tirudev.m.2023.aiml@ritchennai.edu.in, 24f3001134@gmail.com", "name": "Indus Power Solutions Pvt. Ltd."},
+  "TEST-VENDOR-D": {"email": "amirthavarshinielavarasu@gmail.com, 24dp1000036@ds.study.iitm.ac.in, 26ds2000023@ds.study.iitm.ac.in, amritailla@gmail.com, tirudevm@gmail.com, tirudev0@gmail.com, tirudevmahalingam@gmail.com, hackntorq@gmail.com, tirudev.m.2023.aiml@ritchennai.edu.in, 24f3001134@gmail.com", "name": "Lumina BMS Technologies Ltd."},
+  "TEST-VENDOR-E": {"email": "amirthavarshinielavarasu@gmail.com, 24dp1000036@ds.study.iitm.ac.in, 26ds2000023@ds.study.iitm.ac.in, amritailla@gmail.com, tirudevm@gmail.com, tirudev0@gmail.com, tirudevmahalingam@gmail.com, hackntorq@gmail.com, tirudev.m.2023.aiml@ritchennai.edu.in, 24f3001134@gmail.com", "name": "Coretex Electrical Systems Pvt. Ltd."},
+  "TEST-VENDOR-F": {"email": "amirthavarshinielavarasu@gmail.com, 24dp1000036@ds.study.iitm.ac.in, 26ds2000023@ds.study.iitm.ac.in, amritailla@gmail.com, tirudevm@gmail.com, tirudev0@gmail.com, tirudevmahalingam@gmail.com, hackntorq@gmail.com, tirudev.m.2023.aiml@ritchennai.edu.in, 24f3001134@gmail.com", "name": "Nexus Civil & Structural Ltd."}
 }
