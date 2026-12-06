@@ -14,7 +14,9 @@ def _load_vendor_db() -> dict:
     global _VENDOR_DB
     if not _VENDOR_DB and _VENDORS_FILE.exists():
         with open(_VENDORS_FILE, encoding="utf-8") as fh:
-            _VENDOR_DB = json.load(fh)
+            raw = json.load(fh)
+        # Strip non-vendor keys (e.g. "_all_team" metadata key)
+        _VENDOR_DB = {k: v for k, v in raw.items() if isinstance(v, dict)}
     return _VENDOR_DB
 
 # What the planner may ask for. "approve" is not an action it can propose.
