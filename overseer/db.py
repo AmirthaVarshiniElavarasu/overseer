@@ -117,7 +117,28 @@ def init_db():
             detail TEXT,
             created_at TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS projects (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            description TEXT,
+            status TEXT DEFAULT 'active',
+            created_by TEXT,
+            created_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS project_members (
+            project_id TEXT,
+            user_id TEXT,
+            added_by TEXT,
+            added_at TEXT,
+            PRIMARY KEY (project_id, user_id)
+        );
     """)
+    # Migrate jobs table to include project_id if the column is missing
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(jobs)").fetchall()]
+    if "project_id" not in cols:
+        conn.execute("ALTER TABLE jobs ADD COLUMN project_id TEXT")
     conn.commit()
     conn.close()
 

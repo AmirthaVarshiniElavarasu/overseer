@@ -429,20 +429,135 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return _error("User not found", 404)
         return _reply({"ok": True, "token": token, "setup_url": f"/setup?token={token}"})
 
+    # ── PROJECTS ──────────────────────────────────────────────────────────────
+
+    def _user_projects(sess) -> list:
+        """Projects visible to this session: all for admin, assigned for manager/junior."""
+        if not sess:
+            return []
+        if sess.get("role") == "admin":
+            return _rows("SELECT id, name, description, status, created_by, created_at"
+                         " FROM projects WHERE status='active' ORDER BY created_at DESC")
+        uid = sess.get("user_id")
+        if not uid:
+            return []
+        return _rows(
+            "SELECT p.id, p.name, p.description, p.status, p.created_by, p.created_at"
+            " FROM projects p JOIN project_members pm ON pm.project_id=p.id"
+            " WHERE pm.user_id=? AND p.status='active' ORDER BY p.created_at DESC", uid)
+
+    def list_projects(request, body):
+        sess = _session(request)
+        projects = _user_projects(sess)
+        # attach member list (user ids) to each
+        for p in projects:
+            p["members"] = _rows(
+                "SELECT pm.user_id, u.username, u.role FROM project_members pm"
+                " LEFT JOIN users u ON u.id=pm.user_id WHERE pm.project_id=?", p["id"])
+        return _reply({"projects": projects})
+
+    def create_project(request, body):
+        sess = _require_role(request, "admin")
+        if not sess:
+            return _error("admin only", 403)
+        name = str(body.get("name", "")).strip()
+        desc = str(body.get("description", "")).strip()
+        if not name or len(name) > 80:
+            return _error("project name required (max 80 chars)", 400)
+        pid = str(uuid.uuid4())
+        conn = get_conn()
+        with conn:
+            conn.execute(
+                "INSERT INTO projects (id, name, description, status, created_by, created_at)"
+                " VALUES (?, ?, ?, 'active', ?, ?)",
+                (pid, name, desc, sess["username"], datetime.now(timezone.utc).isoformat()))
+        conn.close()
+        return _reply({"ok": True, "id": pid, "name": name})
+
+    def delete_project(request, body):
+        sess = _require_role(request, "admin")
+        if not sess:
+            return _error("admin only", 403)
+        pid = request.path_params["pid"]
+        conn = get_conn()
+        with conn:
+            # Remove members and mark project deleted
+            conn.execute("DELETE FROM project_members WHERE project_id=?", (pid,))
+            conn.execute("UPDATE projects SET status='deleted' WHERE id=?", (pid,))
+        conn.close()
+        return _reply({"ok": True})
+
+    def project_add_member(request, body):
+        sess = _require_role(request, "admin")
+        if not sess:
+            return _error("admin only", 403)
+        pid = request.path_params["pid"]
+        uid = str(body.get("user_id", "")).strip()
+        if not uid:
+            return _error("user_id required", 400)
+        conn = get_conn()
+        with conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO project_members (project_id, user_id, added_by, added_at)"
+                " VALUES (?, ?, ?, ?)",
+                (pid, uid, sess["username"], datetime.now(timezone.utc).isoformat()))
+        conn.close()
+        return _reply({"ok": True})
+
+    def project_remove_member(request, body):
+        sess = _require_role(request, "admin")
+        if not sess:
+            return _error("admin only", 403)
+        pid = request.path_params["pid"]
+        uid = request.path_params["uid"]
+        conn = get_conn()
+        with conn:
+            conn.execute("DELETE FROM project_members WHERE project_id=? AND user_id=?", (pid, uid))
+        conn.close()
+        return _reply({"ok": True})
+
     # ── JOBS ─────────────────────────────────────────────────────────────────
 
     def jobs(request, body):
-        return _reply({"jobs": _rows(
-            "SELECT id, status, created_at FROM jobs ORDER BY created_at DESC, id"),
-            "mode": "demo (saved model replies)" if demo else "live models"})
+        pid = request.query_params.get("project_id", "")
+        if pid:
+            rows = _rows("SELECT id, status, created_at, project_id FROM jobs"
+                         " WHERE project_id=? ORDER BY created_at DESC, id", pid)
+        else:
+            rows = _rows("SELECT id, status, created_at, project_id FROM jobs"
+                         " ORDER BY created_at DESC, id")
+        return _reply({"jobs": rows,
+                        "mode": "demo (saved model replies)" if demo else "live models"})
 
     def start(request, body):
         sess = _session(request)
-        name, pace = body.get("name"), body.get("pace", 1)
+        name       = body.get("name")
+        pace       = body.get("pace", 1)
+        project_id = str(body.get("project_id", "")).strip() or None
         if not isinstance(name, str) or not JOB_NAME.fullmatch(name):
             return _error("job name: letters, numbers, - and _ (up to 40)", 400)
         if not isinstance(pace, (int, float)) or not 0 <= pace <= 5:
             return _error("pace must be between 0 and 5 seconds", 400)
+
+        # Access control: manager can only start jobs in their projects
+        if sess and sess.get("role") == "manager" and project_id:
+            uid = sess.get("user_id", "")
+            mem = _rows("SELECT 1 FROM project_members WHERE project_id=? AND user_id=?",
+                        project_id, uid)
+            if not mem:
+                return _error("you are not a member of this project", 403)
+
+        # Create the job record first (so project_id is stored before the subprocess starts)
+        init_db()
+        conn = get_conn()
+        with conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO jobs (id, name, status, seed, created_at, updated_at, project_id)"
+                " VALUES (?, 'New Job', 'pending', 42, ?, ?, ?)",
+                (name, datetime.now(timezone.utc).isoformat(),
+                 datetime.now(timezone.utc).isoformat(), project_id))
+        conn.close()
+
         with lock:
             if busy():
                 return _error("a job is already running", 409)
@@ -451,7 +566,6 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             with open(_log_path(), "w") as log_f:
                 runner.update(job=name, stopped=False, process=subprocess.Popen(
                     command, cwd=ROOT, stdout=log_f, stderr=subprocess.STDOUT))
-        # Record who started the job in action_log
         if sess and sess.get("username"):
             conn = get_conn()
             with conn:
@@ -770,6 +884,13 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         Route("/api/admin/users/{uid}",  api(admin_delete_user),  methods=["DELETE"]),
         Route("/api/admin/users/{uid}/reset-token",
               api(admin_reset_token), methods=["POST"]),
+
+        # Projects
+        Route("/api/projects",                          api(list_projects),       methods=["GET"]),
+        Route("/api/projects",                          api(create_project),      methods=["POST"]),
+        Route("/api/projects/{pid}",                    api(delete_project),      methods=["DELETE"]),
+        Route("/api/projects/{pid}/members",            api(project_add_member),  methods=["POST"]),
+        Route("/api/projects/{pid}/members/{uid}",      api(project_remove_member), methods=["DELETE"]),
 
         # Jobs
         Route("/api/jobs",           api(jobs),     methods=["GET"]),

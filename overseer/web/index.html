@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/style.css?v=1796556774">
 </head>
 <body>
 
@@ -52,11 +52,6 @@
         </label>
         <button type="submit" class="btn primary full">Sign in</button>
         <p class="err-msg" id="login-error" role="alert"></p>
-        <div class="login-role-row">
-          <button type="button" class="login-role-chip" data-role="admin"><span class="lrc-name" style="color:var(--blue)">Admin</span><span class="lrc-desc">Full access</span></button>
-          <button type="button" class="login-role-chip" data-role="manager"><span class="lrc-name" style="color:var(--orange)">Manager</span><span class="lrc-desc">Can approve</span></button>
-          <button type="button" class="login-role-chip" data-role="junior"><span class="lrc-name" style="color:var(--muted)">Junior</span><span class="lrc-desc">View only</span></button>
-        </div>
         <p class="synthetic-note">⚠ TEST DATA — all vendors are synthetic</p>
       </form>
     </div>
@@ -138,11 +133,26 @@
       <!-- SIDEBAR -->
       <aside class="sidebar">
 
+        <!-- Project selector -->
+        <div class="sidebar-project" id="project-section">
+          <div class="sidebar-label-row">
+            <label class="sidebar-label">Project</label>
+            <button id="new-project-btn" class="btn ghost xs" hidden title="Create new project">+ New</button>
+          </div>
+          <select id="project-select" class="sidebar-select">
+            <option value="">— select a project —</option>
+          </select>
+          <div id="project-actions" class="project-actions" hidden>
+            <button id="delete-project-btn" class="btn danger xs" title="Delete this project">Delete project</button>
+            <button id="manage-members-btn" class="btn ghost xs" title="Manage members">Members</button>
+          </div>
+        </div>
+
         <!-- Job control -->
         <div class="sidebar-job">
-          <label class="sidebar-label">Active Job</label>
+          <label class="sidebar-label">Job</label>
           <select id="job" class="sidebar-select"></select>
-          <input id="name" class="sidebar-input" value="helix-1" maxlength="40" placeholder="New job name">
+          <input id="name" class="sidebar-input" maxlength="40" placeholder="New job name">
           <div class="btn-row">
             <button id="start" class="btn primary sm">▶ Start</button>
             <button id="stop" class="btn danger sm" disabled>⏹ Kill</button>
@@ -238,6 +248,12 @@
             </svg>
             Users &amp; Hierarchy
           </button>
+          <button class="nav-btn" data-tab="projects" id="nav-projects" hidden>
+            <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
+              <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z"/>
+            </svg>
+            Projects
+          </button>
         </nav>
 
         <div class="sidebar-footer">
@@ -256,11 +272,12 @@
         <div id="evidence"  class="tab-pane" hidden></div>
         <div id="upload"    class="tab-pane" hidden></div>
         <div id="admin"     class="tab-pane" hidden></div>
+        <div id="projects"  class="tab-pane" hidden></div>
       </main>
     </div>
   </div>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=1796556774"></script>
 </body>
 </html>

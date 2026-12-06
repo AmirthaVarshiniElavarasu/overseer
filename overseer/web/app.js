@@ -60,13 +60,15 @@ function showSetup() {
 }
 
 function applyRole(role) {
-  // Show/hide admin nav items based on role
   const isAdmin = role === "admin";
   const canApprove = role === "admin" || role === "manager";
-  if ($("nav-admin"))       $("nav-admin").hidden = !isAdmin;
+  if ($("nav-admin"))         $("nav-admin").hidden         = !isAdmin;
+  if ($("nav-projects"))      $("nav-projects").hidden      = !isAdmin;
   if ($("admin-section-hdr")) $("admin-section-hdr").hidden = !isAdmin;
-  if ($("admin-divider"))   $("admin-divider").hidden = !isAdmin;
-  if ($("nav-approvals"))   $("nav-approvals").hidden = !canApprove;
+  if ($("admin-divider"))     $("admin-divider").hidden     = !isAdmin;
+  if ($("nav-approvals"))     $("nav-approvals").hidden     = !canApprove;
+  if ($("new-project-btn"))   $("new-project-btn").hidden   = !isAdmin;
+  if ($("project-actions"))   $("project-actions").hidden   = true; // shown after selection
 }
 
 async function showApp() {
@@ -80,15 +82,24 @@ async function showApp() {
     applyRole(me.role || "admin");
   } catch (_) {}
 
-  const data = await call("/api/jobs");
   $("login-wrap").hidden = true;
   $("setup-wrap").hidden = true;
   $("app").hidden = false;
+  startClock();
+
+  // Load projects first so selector is populated
+  await loadProjects();
+
+  // Load users for member assignment (admin only)
+  if (currentUser.role === "admin") {
+    try { const u = await call("/api/admin/users"); allUsers = u.users || []; } catch (_) {}
+  }
+
+  const data = await call("/api/jobs");
   if ($("mode")) $("mode").textContent = data.mode;
   fillJobs(data.jobs);
   if (!job && data.jobs.length) job = data.jobs[0].id;
-  if (job) { $("job").value = job; $("name").value = job; }
-  startClock();
+  if (job) { $("job").value = job; $("name").value = ""; }
   refresh();
 }
 
@@ -267,40 +278,45 @@ function supplyMap(links, shared) {
   if (!links.length) return emptyMsg("No sub-suppliers named yet.");
   const hot = new Set(shared.map((s) => s.sub));
   const shortV = (v) => v.replace(/^TEST-VENDOR-/, "V-");
-  const vendors = [...new Set(links.map((l) => l.vendor))].sort();
-  const subs    = [...new Set(links.map((l) => l.sub))].sort();
-  const LEGEND  = 24;
-  const ROW     = 40;
-  const H       = Math.max(vendors.length, subs.length) * ROW + LEGEND;
-  const rowY    = (list, name) => LEGEND + (list.indexOf(name) + 0.5) * ((H - LEGEND) / list.length);
+  const wrap = el("div", { class: "xray-wrap" });
 
-  const root = svg("svg", { viewBox: `0 0 620 ${H}`, class: "map", role: "img",
-    "aria-label": "Supply chain map" });
-
-  // Legend
-  root.append(svg("line", { x1: 10, y1: 10, x2: 40, y2: 10, class: "edge hot" }));
-  root.append(svg("text", { x: 46, y: 14, "font-size": "10", fill: "var(--bad)" }, "shared — correlated risk"));
-  root.append(svg("line", { x1: 220, y1: 10, x2: 250, y2: 10, class: "edge" }));
-  root.append(svg("text", { x: 256, y: 14, "font-size": "10", fill: "var(--muted2)" }, "sole supplier"));
-
-  for (const l of links) {
-    root.append(svg("line", {
-      x1: 170, y1: rowY(vendors, l.vendor), x2: 430, y2: rowY(subs, l.sub),
-      class: "edge" + (hot.has(l.sub) ? " hot" : "")
-    }));
+  // ① Shared-risk section — the actual point of X-Ray
+  if (shared.length) {
+    const sec = el("div", { class: "xray-section xray-shared" });
+    sec.append(el("div", { class: "xray-section-label" }, "Shared dependencies — correlated risk"));
+    for (const s of shared) {
+      const row = el("div", { class: "xray-row" });
+      const chips = el("div", { class: "xray-chips" });
+      s.vendors.forEach((v) => chips.append(el("span", { class: "xray-chip xray-vendor" }, shortV(v))));
+      chips.append(el("span", { class: "xray-arrow" }, "→"));
+      chips.append(el("span", { class: "xray-chip xray-sub xray-hot" }, s.sub));
+      const note = el("span", { class: "xray-note" }, `${s.vendors.length} orders delayed if this factory stops`);
+      row.append(chips, note);
+      sec.append(row);
+    }
+    wrap.append(sec);
   }
 
-  const box = (x, cy, label, kind, isHot) => {
-    const w = 150;
-    root.append(svg("rect", { x, y: cy - 13, width: w, height: 26, rx: "7", class: kind }));
-    root.append(svg("text", { x: x + w / 2, y: cy + 4, "text-anchor": "middle",
-      "font-size": "11", class: isHot ? "hot" : "" }, label));
-  };
+  // ② Sole-supplier section — lower risk, shown compactly
+  const sole = links.filter((l) => !hot.has(l.sub));
+  if (sole.length) {
+    const sec = el("div", { class: "xray-section xray-sole" });
+    sec.append(el("div", { class: "xray-section-label" }, "Sole suppliers — no shared risk"));
+    const grid = el("div", { class: "xray-sole-grid" });
+    for (const l of sole) {
+      const item = el("div", { class: "xray-sole-item" });
+      item.append(
+        el("span", { class: "xray-chip xray-vendor" }, shortV(l.vendor)),
+        el("span", { class: "xray-arrow" }, "→"),
+        el("span", { class: "xray-chip xray-sub" }, l.sub)
+      );
+      grid.append(item);
+    }
+    sec.append(grid);
+    wrap.append(sec);
+  }
 
-  for (const v of vendors) box(10,  rowY(vendors, v), shortV(v), "node", false);
-  for (const s of subs)    box(440, rowY(subs, s),    s,         "node" + (hot.has(s) ? " hot" : ""), hot.has(s));
-
-  return root;
+  return wrap;
 }
 
 // ── CLOCK CARDS ───────────────────────────────────────────────────────────────
@@ -1223,10 +1239,14 @@ $("job").addEventListener("change", (e) => {
 });
 
 $("start").addEventListener("click", async () => {
+  const jobName = $("name").value.trim();
+  if (!jobName) { $("problem").textContent = "Enter a job name first."; return; }
+  if (!activeProjectId) { $("problem").textContent = "Select a project first."; return; }
   try {
-    await call("/api/jobs", { name: $("name").value.trim(), pace: 1 });
-    job = $("name").value.trim(); day = null; lastView = "";
-    fillJobs((await call("/api/jobs")).jobs);
+    await call("/api/jobs", { name: jobName, pace: 1, project_id: activeProjectId });
+    job = jobName; day = null; lastView = "";
+    const q = "?project_id=" + encodeURIComponent(activeProjectId);
+    fillJobs((await call("/api/jobs" + q)).jobs);
     toast("Job started.", "ok");
     refresh();
   } catch (err) { $("problem").textContent = err.message; }
@@ -1249,8 +1269,9 @@ $("tabs").addEventListener("click", (e) => {
     $(other.dataset.tab).hidden = other !== btn;
   }
   // Render on-demand tabs
-  if (btn.dataset.tab === "admin")  renderAdminTab();
-  if (btn.dataset.tab === "upload") renderUploadTab();
+  if (btn.dataset.tab === "admin")    renderAdminTab();
+  if (btn.dataset.tab === "upload")   renderUploadTab();
+  if (btn.dataset.tab === "projects") renderProjectsTab();
 });
 
 // Admin delete uses DELETE method — small helper
@@ -1263,6 +1284,172 @@ async function callDEL(path) {
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
+}
+
+// ── PROJECTS ─────────────────────────────────────────────────────────────────
+
+let activeProjectId = null;
+let allProjects = [];
+let allUsers = [];
+
+async function loadProjects() {
+  try {
+    const data = await call("/api/projects");
+    allProjects = data.projects || [];
+    renderProjectSelector();
+    renderProjectsTab();
+  } catch (_) {}
+}
+
+function renderProjectSelector() {
+  const sel = $("project-select");
+  if (!sel) return;
+  const prev = sel.value;
+  sel.replaceChildren(el("option", { value: "" }, "— select a project —"));
+  allProjects.forEach((p) => {
+    sel.appendChild(el("option", { value: p.id }, p.name));
+  });
+  if (prev && allProjects.find((p) => p.id === prev)) sel.value = prev;
+  else if (allProjects.length === 1) { sel.value = allProjects[0].id; activeProjectId = allProjects[0].id; }
+
+  const isAdmin = currentUser.role === "admin";
+  if ($("new-project-btn")) $("new-project-btn").hidden = !isAdmin;
+  if ($("nav-projects"))    $("nav-projects").hidden    = !isAdmin;
+  updateProjectActions();
+}
+
+function updateProjectActions() {
+  const pid = $("project-select") ? $("project-select").value : "";
+  activeProjectId = pid || null;
+  const isAdmin = currentUser.role === "admin";
+  if ($("project-actions")) $("project-actions").hidden = !(pid && isAdmin);
+}
+
+$("project-select").addEventListener("change", async (e) => {
+  activeProjectId = e.target.value || null;
+  updateProjectActions();
+  // reload jobs filtered by project
+  const q = activeProjectId ? "?project_id=" + encodeURIComponent(activeProjectId) : "";
+  const data = await call("/api/jobs" + q);
+  fillJobs(data.jobs);
+  if (data.jobs.length) { job = data.jobs[0].id; $("job").value = job; refresh(); }
+  else { job = null; refresh(); }
+  renderProjectsTab();
+});
+
+$("new-project-btn").addEventListener("click", () => {
+  const name = prompt("New project name:");
+  if (!name || !name.trim()) return;
+  const desc = prompt("Description (optional):") || "";
+  call("/api/projects", { name: name.trim(), description: desc.trim() })
+    .then(() => { toast("Project created.", "ok"); loadProjects(); })
+    .catch((err) => toast(err.message, "err"));
+});
+
+$("delete-project-btn").addEventListener("click", async () => {
+  if (!activeProjectId) return;
+  const p = allProjects.find((x) => x.id === activeProjectId);
+  if (!confirm("Delete project \"" + (p ? p.name : activeProjectId) + "\" and all its jobs? This cannot be undone.")) return;
+  try {
+    await callDEL("/api/projects/" + encodeURIComponent(activeProjectId));
+    toast("Project deleted.", "warn");
+    activeProjectId = null;
+    await loadProjects();
+    const data = await call("/api/jobs");
+    fillJobs(data.jobs);
+  } catch (err) { toast(err.message, "err"); }
+});
+
+$("manage-members-btn").addEventListener("click", () => {
+  if ($("nav-projects")) {
+    for (const btn of $("tabs").querySelectorAll("button[data-tab]")) {
+      btn.classList.toggle("on", btn.dataset.tab === "projects");
+      $(btn.dataset.tab).hidden = btn.dataset.tab !== "projects";
+    }
+    renderProjectsTab();
+  }
+});
+
+function renderProjectsTab() {
+  const pane = $("projects");
+  if (!pane || pane.hidden) return;
+  pane.replaceChildren();
+
+  const isAdmin = currentUser.role === "admin";
+  const hdr = el("div", { style: "padding:24px 24px 0;display:flex;align-items:center;gap:12px" },
+    el("h2", { style: "margin:0;font-size:18px;color:var(--text)" }, "Projects"),
+    isAdmin ? el("button", { class: "btn secondary sm", onclick() {
+      const name = prompt("New project name:");
+      if (!name || !name.trim()) return;
+      const desc = prompt("Description (optional):") || "";
+      call("/api/projects", { name: name.trim(), description: desc.trim() })
+        .then(() => { toast("Project created.", "ok"); loadProjects(); })
+        .catch((err) => toast(err.message, "err"));
+    }}, "+ New Project") : null);
+  pane.appendChild(hdr);
+
+  if (!allProjects.length) {
+    pane.appendChild(el("p", { style: "padding:24px;color:var(--muted)" },
+      isAdmin ? "No projects yet. Click + New Project to create one." : "You have not been assigned to any projects."));
+    return;
+  }
+
+  const grid = el("div", { class: "projects-grid" });
+  allProjects.forEach((p) => {
+    const memberChips = (p.members || []).map((m) =>
+      el("span", { class: "member-chip" }, m.username || m.user_id));
+
+    const memberRow = el("div", { class: "assign-member-row" });
+    if (isAdmin) {
+      const sel = el("select");
+      sel.appendChild(el("option", { value: "" }, "Assign user…"));
+      (allUsers || []).forEach((u) => {
+        const inProject = (p.members || []).some((m) => m.user_id === u.id);
+        if (!inProject) sel.appendChild(el("option", { value: u.id }, u.username + " (" + u.role + ")"));
+      });
+      const addBtn = el("button", { class: "btn secondary xs", async onclick() {
+        if (!sel.value) return;
+        await call("/api/projects/" + encodeURIComponent(p.id) + "/members", { user_id: sel.value });
+        toast("Member added.", "ok");
+        loadProjects();
+      }}, "Add");
+      memberRow.append(sel, addBtn);
+    }
+
+    const removeBtns = isAdmin ? (p.members || []).map((m) =>
+      el("span", {}, el("button", { class: "btn ghost xs", style: "font-size:10px", async onclick() {
+        await callDEL("/api/projects/" + encodeURIComponent(p.id) + "/members/" + encodeURIComponent(m.user_id));
+        toast("Member removed.", "warn");
+        loadProjects();
+      }}, "Remove " + (m.username || m.user_id))) ) : [];
+
+    const card = el("div", { class: "project-card" + (p.id === activeProjectId ? " active" : "") },
+      el("div", { class: "project-card-name" }, p.name),
+      el("div", { class: "project-card-desc" }, p.description || ""),
+      el("div", { class: "project-card-meta" }, "Created by " + p.created_by + " · " + p.created_at.slice(0, 10)),
+      el("div", { class: "project-card-members" },
+        memberChips.length ? memberChips : el("span", { style: "color:var(--muted2);font-size:11px" }, "No members"),
+        ...removeBtns),
+      memberRow,
+      el("div", { class: "project-card-actions" },
+        el("button", { class: "btn secondary xs", onclick() {
+          $("project-select").value = p.id;
+          $("project-select").dispatchEvent(new Event("change"));
+          for (const btn of $("tabs").querySelectorAll("button[data-tab]")) {
+            btn.classList.toggle("on", btn.dataset.tab === "overview");
+            $(btn.dataset.tab).hidden = btn.dataset.tab !== "overview";
+          }
+        }}, "Open project"),
+        isAdmin ? el("button", { class: "btn danger xs", async onclick() {
+          if (!confirm("Delete project \"" + p.name + "\" and all its jobs?")) return;
+          await callDEL("/api/projects/" + encodeURIComponent(p.id));
+          toast("Deleted.", "warn");
+          if (activeProjectId === p.id) activeProjectId = null;
+          loadProjects();
+        }}, "Delete") : null));
+    grid.appendChild(card);
+  });
+  pane.appendChild(grid);
 }
 
 // ── BOOT ─────────────────────────────────────────────────────────────────────

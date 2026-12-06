@@ -69,23 +69,29 @@ def _query(sql, *args) -> list:
     return rows
 
 
-def create_job(job_id: str, seed: int):
-    """Add the job and its scripted events. Safe to repeat."""
+def create_job(job_id: str, seed: int, project_id: str = None, load_scenario: bool = False):
+    """
+    Add the job. Safe to repeat.
+    load_scenario=True loads the fixed demo events (used by --demo and tests only).
+    Real projects start empty; documents arrive via upload.
+    """
     statements = [(
-        "INSERT OR IGNORE INTO jobs VALUES (?, 'Project Helix', 'pending', ?, ?, ?)",
-        (job_id, seed, _now(), _now()))]
-    for day, vendor, doc_name, text in EVENTS:
-        statements.append((
-            "INSERT OR IGNORE INTO events (id, job_id, day, event_type, vendor, payload)"
-            " VALUES (?, ?, ?, 'document_received', ?, ?)",
-            (f"{job_id}:d{day:02d}:{vendor}", job_id, day, vendor,
-             json.dumps({"doc_name": doc_name, "text": text}))))
-    for day, energization in ENERGIZATION_CHANGES:
-        statements.append((
-            "INSERT OR IGNORE INTO events (id, job_id, day, event_type, vendor, payload)"
-            " VALUES (?, ?, ?, 'energization_changed', 'PROJECT', ?)",
-            (f"{job_id}:d{day:02d}:energization", job_id, day,
-             json.dumps({"energization": energization}))))
+        "INSERT OR IGNORE INTO jobs (id, name, status, seed, created_at, updated_at, project_id)"
+        " VALUES (?, 'New Job', 'pending', ?, ?, ?, ?)",
+        (job_id, seed, _now(), _now(), project_id))]
+    if load_scenario:
+        for day, vendor, doc_name, text in EVENTS:
+            statements.append((
+                "INSERT OR IGNORE INTO events (id, job_id, day, event_type, vendor, payload)"
+                " VALUES (?, ?, ?, 'document_received', ?, ?)",
+                (f"{job_id}:d{day:02d}:{vendor}", job_id, day, vendor,
+                 json.dumps({"doc_name": doc_name, "text": text}))))
+        for day, energization in ENERGIZATION_CHANGES:
+            statements.append((
+                "INSERT OR IGNORE INTO events (id, job_id, day, event_type, vendor, payload)"
+                " VALUES (?, ?, ?, 'energization_changed', 'PROJECT', ?)",
+                (f"{job_id}:d{day:02d}:energization", job_id, day,
+                 json.dumps({"energization": energization}))))
     _write(*statements)
 
 

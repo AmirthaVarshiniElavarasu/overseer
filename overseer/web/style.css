@@ -582,9 +582,104 @@ body {
   scrollbar-color: var(--border) transparent;
 }
 
+.sidebar-project {
+  padding: 14px 14px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.sidebar-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.sidebar-label-row .sidebar-label {
+  margin-bottom: 0;
+}
+.project-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
 .sidebar-job {
   padding: 14px 14px 10px;
   border-bottom: 1px solid var(--border);
+}
+
+/* Projects tab */
+.projects-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  padding: 24px;
+}
+.project-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+}
+.project-card-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+.project-card-desc {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 12px;
+  min-height: 16px;
+}
+.project-card-meta {
+  font-size: 11px;
+  color: var(--muted2);
+  margin-bottom: 10px;
+}
+.project-card-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.member-chip {
+  font-size: 11px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 2px 8px;
+  color: var(--muted);
+}
+.project-card-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.new-project-form {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  margin: 24px;
+  max-width: 480px;
+}
+.new-project-form h3 {
+  margin: 0 0 14px;
+  font-size: 14px;
+  color: var(--text);
+}
+.assign-member-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.assign-member-row select {
+  flex: 1;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font: 13px system-ui, sans-serif;
+  padding: 6px 8px;
 }
 
 .sidebar-label {
@@ -1351,19 +1446,39 @@ tr:hover td { background: rgba(255,255,255,.025); }
 .gantt-chart { width: 100%; max-width: 740px; min-width: 400px; font-family: system-ui, sans-serif; color: var(--muted); }
 
 .g-stripe { fill: rgba(255,255,255,.025); }
-.g-tick, .g-axis { stroke: var(--border); stroke-width: 1; }
+.g-tick, .g-axis { stroke: var(--muted2); stroke-width: 1; opacity: 0.5; }
 .g-today  { stroke: var(--blue); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .g-energ  { stroke: var(--purple); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .g-label-t { fill: var(--blue); font-size: 10px; }
 .g-label-e { fill: var(--purple); font-size: 10px; }
 .g-nodate  { fill: var(--muted2); }
 
-.map { width: 100%; max-width: 620px; min-width: 400px; font-family: system-ui, sans-serif; color: var(--text); }
-.node { fill: var(--card); stroke: var(--border); rx: 9; }
-.node.hot { stroke: var(--bad); }
-.edge { stroke: var(--muted2); stroke-width: 1.5; fill: none; }
-.edge.hot { stroke: var(--bad); }
+/* SVG text inherits fill:black by default — must set fill explicitly */
+.map text, .gantt-chart text { fill: var(--text); }
+.node { fill: var(--card2); stroke: var(--muted2); stroke-width: 1.5; }
+.node.hot { fill: rgba(239,68,68,0.14); stroke: var(--bad); stroke-width: 2; }
+.edge { stroke: var(--muted); stroke-width: 1.5; fill: none; opacity: 0.45; stroke-dasharray: 5 3; }
+.edge.hot { stroke: var(--bad); opacity: 1; stroke-dasharray: none; stroke-width: 2; }
 text.hot { fill: var(--bad); font-weight: 700; }
+
+/* X-Ray dependency layout */
+.xray-wrap { display: flex; flex-direction: column; gap: 12px; }
+.xray-section { padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border); }
+.xray-shared { border-color: rgba(239,68,68,0.3); background: rgba(239,68,68,0.05); }
+.xray-sole   { border-color: var(--border); background: var(--card2); }
+.xray-section-label { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+.xray-shared .xray-section-label { color: var(--bad); opacity: 0.8; }
+.xray-row  { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.xray-row:last-child { margin-bottom: 0; }
+.xray-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.xray-chip { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.xray-vendor { background: var(--card); border: 1px solid var(--border); color: var(--text); }
+.xray-sub    { background: var(--card); border: 1px solid var(--border); color: var(--muted); }
+.xray-hot    { background: rgba(239,68,68,0.15); border-color: var(--bad); color: var(--bad); font-weight: 700; }
+.xray-arrow  { color: var(--muted2); font-size: 14px; line-height: 1; }
+.xray-note   { font-size: 12px; color: var(--muted); font-style: italic; }
+.xray-sole-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.xray-sole-item { display: flex; align-items: center; gap: 5px; }
 
 /* ── ADMIN PAGE ──────────────────────────────────────── */
 

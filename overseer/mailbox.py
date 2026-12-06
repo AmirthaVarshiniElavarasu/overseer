@@ -8,8 +8,12 @@ A real transport must offer the same two calls. was_delivered() is what makes a
 restart safe: a kill can land after a send but before the outbox records it.
 """
 import json
+import os
+import smtplib
 import sqlite3
 from contextlib import closing
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 
 
 class Mailbox:
@@ -35,3 +39,50 @@ class Mailbox:
     def delivered_keys(self) -> list:
         with closing(self._conn()) as conn:
             return [r[0] for r in conn.execute("SELECT key FROM delivered")]
+
+
+class SmtpMailbox(Mailbox):
+    """
+    Extends Mailbox: records every delivery in SQLite (idempotency),
+    then also sends a real email via SMTP when OVERSEER_SMTP_HOST is set.
+    Recipient may be a comma-separated list; every address receives the email.
+    Falls back silently to Mailbox-only if SMTP is not configured.
+    """
+
+    def send(self, key: str, recipient: str, payload: dict):
+        super().send(key, recipient, payload)   # SQLite first — kill-safe
+        self._smtp(recipient, payload)
+
+    def _smtp(self, recipient: str, payload: dict):
+        host     = os.getenv("OVERSEER_SMTP_HOST", "")
+        user     = os.getenv("OVERSEER_SMTP_USER", "")
+        password = os.getenv("OVERSEER_SMTP_PASS", "")
+        if not (host and user and password):
+            return
+        port      = int(os.getenv("OVERSEER_SMTP_PORT", "587"))
+        from_addr = os.getenv("OVERSEER_SMTP_FROM", user)
+
+        addresses = [a.strip() for a in recipient.split(",") if a.strip()]
+        message   = payload.get("message", "")
+        doc       = payload.get("document", "")
+        quote     = payload.get("source_quote", "")
+        subject   = f"Project Helix – update on {doc}" if doc else "Project Helix – vendor update"
+
+        body = (f"{message}\n\n"
+                f"---\nSource document: {doc}\n"
+                f"Relevant text: \"{quote}\"\n"
+                "(This is an automated message from Overseer. "
+                "Do not reply — this address is unmonitored.)")
+
+        try:
+            msg = MIMEMultipart()
+            msg["From"]    = from_addr
+            msg["To"]      = ", ".join(addresses)
+            msg["Subject"] = subject
+            msg.attach(MIMEText(body, "plain"))
+            with smtplib.SMTP(host, port, timeout=15) as s:
+                s.starttls()
+                s.login(user, password)
+                s.sendmail(from_addr, addresses, msg.as_string())
+        except Exception:
+            pass  # log to outbox as sent regardless; real email is best-effort
