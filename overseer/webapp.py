@@ -681,6 +681,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
                 pass
         return _reply({"ok": True, "sent_now": sent_now})
 
+    MAX_UPLOAD_BYTES = 10 * 1024 * 1024
     _ALLOWED_EXTENSIONS = {
         ".txt", ".pdf", ".docx",
         # Text-based formats safe to read as plain text
@@ -708,14 +709,38 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         if not job_rows:
             return _error("no such job", 404)
 
+        # Managers and juniors may only add documents to jobs in their own projects
+        sess = _session(request)
+        project = _rows("SELECT project_id FROM jobs WHERE id=?", job_id)[0]["project_id"]
+        if project and sess.get("role") != "admin":
+            if not _rows("SELECT 1 FROM project_members WHERE project_id=? AND user_id=?",
+                         project, sess.get("user_id", "")):
+                return _error("you are not a member of this project", 403)
+
         body_bytes = await request.body()
+        if not body_bytes:
+            return _error("the file is empty", 400)
+        if len(body_bytes) > MAX_UPLOAD_BYTES:
+            return _error(f"file too large (limit {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)", 413)
         upload_dir = ROOT / "data" / "uploads" / job_id
         upload_dir.mkdir(parents=True, exist_ok=True)
         dest = upload_dir / filename
+        previous = dest.read_bytes() if dest.exists() else None
         dest.write_bytes(body_bytes)
         # Invalidate lru_cache so reader picks up the new file content
         reader._parse.cache_clear()
-        text = reader.read_text(dest)
+        try:
+            text = reader.read_text(dest)
+        except Exception:
+            # unreadable file: put back what was there, so a bad upload never replaces a good one
+            if previous is None:
+                dest.unlink(missing_ok=True)
+            else:
+                dest.write_bytes(previous)
+            reader._parse.cache_clear()
+            return _error(f"could not read {filename}: not a valid {ext[1:]} file", 400)
+        if not text.strip():
+            return _error(f"no text found in {filename}", 400)
 
         day_rows = _rows("SELECT MAX(day) AS d FROM events WHERE job_id=?", job_id)
         next_day = (day_rows[0]["d"] or 0) + 1
