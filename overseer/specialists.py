@@ -273,20 +273,38 @@ def save_facts(job_id: str, document: dict, facts: list, collection, embed) -> l
                 # This fact already superseded others but reopen/flag may not have run.
                 for old in superseded_old:
                     reopen_on_supersede(job_id, old["id"], fact_id)   # INSERT OR IGNORE
-                    flag_stale_approvals(job_id, fact["vendor"])       # INSERT OR IGNORE
+                    flag_stale_approvals(job_id, fact["vendor"], old["id"])  # INSERT OR IGNORE
                     conflicts.append({"old": old, "new_id": fact_id,
                                       "field": fact["field"], "vendor": fact["vendor"]})
                 continue
 
             # Fall through: fact is in DB, live, no supersede yet — check_conflict
-            # may have been killed before it ran.
+            # may have been killed before it ran. Guard: only supersede if the
+            # current fact was inserted AFTER the conflicting fact (determined by
+            # created_at), so that a kill/resume cannot reverse the supersession
+            # order when two facts from the same document are both in the DB.
 
         if fact["field"] not in MULTI_VALUE_FIELDS:
             old = check_conflict(job_id, fact["vendor"], fact["field"], fact_id)
             if old:
+                if not newly_inserted:
+                    # Resume path: guard against reversed supersession.
+                    conn3 = get_conn()
+                    cur_ts = conn3.execute(
+                        "SELECT created_at FROM facts WHERE id=?", (fact_id,)
+                    ).fetchone()
+                    conn3.close()
+                    current_ts = cur_ts["created_at"] if cur_ts else ""
+                    old_ts = old.get("created_at", "")
+                    # Only supersede if current fact is strictly newer than old.
+                    # If equal (same millisecond), use id as a stable tiebreaker.
+                    is_newer = (old_ts < current_ts or
+                                (old_ts == current_ts and old["id"] < fact_id))
+                    if not is_newer:
+                        continue
                 supersede_fact(old["id"], fact_id)
                 reopen_on_supersede(job_id, old["id"], fact_id)
-                flag_stale_approvals(job_id, fact["vendor"])
+                flag_stale_approvals(job_id, fact["vendor"], old["id"])
                 conflicts.append({"old": old, "new_id": fact_id,
                                   "field": fact["field"], "vendor": fact["vendor"]})
     return conflicts

@@ -99,39 +99,41 @@ def reopen_on_supersede(job_id: str, old_fact_id: str, new_fact_id: str) -> list
     return written
 
 
-def flag_stale_approvals(job_id: str, vendor: str) -> list:
+def flag_stale_approvals(job_id: str, vendor: str, old_fact_id: str = None) -> list:
     """
-    Find pending approvals for this vendor and add a 'stale_facts' warning to
-    their action_log. Returns the ids of approvals that were flagged.
+    When called with old_fact_id (production path), write a deterministic 'warning'
+    action_log entry so kill-resume always produces the same log regardless of which
+    approvals exist at the moment the conflict is detected (Rule 6 / kill-safety).
+
+    Returns the ids of pending approvals for this vendor (used by tests and callers
+    that need to know which approvals are affected).
     """
-    conn = get_conn()
-    pending = [dict(r) for r in conn.execute(
-        "SELECT id, description FROM approvals WHERE job_id=? AND status='pending'",
-        (job_id,)).fetchall()]
-    import json
-    flagged = []
-    with conn:
-        for row in pending:
-            payload_row = conn.execute("SELECT payload FROM approvals WHERE id=?",
-                                       (row["id"],)).fetchone()
-            if payload_row is None:
-                continue
-            payload = json.loads(payload_row["payload"])
-            ref = payload.get("ref", "")
-            # vendor name must appear verbatim in description or ref
-            vendor_lc = vendor.lower()
-            if (vendor_lc not in row["description"].lower()
-                    and vendor_lc not in ref.lower()):
-                continue
-            log_id = _id(job_id, "stale", row["id"], vendor)
+    if old_fact_id:
+        # Stable log entry — same ID regardless of kill timing
+        log_id = _id(job_id, "stale", old_fact_id, vendor)
+        conn = get_conn()
+        with conn:
             conn.execute(
                 "INSERT OR IGNORE INTO action_log (id, job_id, action, detail, created_at)"
                 " VALUES (?, ?, 'warning', ?, ?)",
                 (log_id, job_id,
-                 f"approval {row['id'][:8]} may be stale: facts for {vendor} changed",
+                 f"facts for {vendor} changed — check pending approvals",
                  _now()))
-            flagged.append(row["id"])
+        conn.close()
+
+    # Return matching pending approval IDs (for callers / tests that inspect them)
+    import json
+    conn = get_conn()
+    pending = [dict(r) for r in conn.execute(
+        "SELECT id, description, payload FROM approvals WHERE job_id=? AND status='pending'",
+        (job_id,)).fetchall()]
     conn.close()
+    vendor_lc = vendor.lower()
+    flagged = []
+    for row in pending:
+        ref = json.loads(row["payload"]).get("ref", "")
+        if (vendor_lc in row["description"].lower() or vendor_lc in ref.lower()):
+            flagged.append(row["id"])
     return flagged
 
 

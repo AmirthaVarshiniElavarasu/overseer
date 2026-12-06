@@ -332,7 +332,16 @@ function clockCards(clocks, today) {
 // ── DEADLINE HERO ─────────────────────────────────────────────────────────────
 
 function deadlineHero(energization, today) {
-  const d = Math.round((new Date(energization + "T00:00:00") - new Date(today + "T00:00:00")) / 864e5);
+  const eDate = new Date(energization + "T00:00:00");
+  const tDate = new Date(today + "T00:00:00");
+  if (isNaN(eDate) || isNaN(tDate)) {
+    return el("div", { class: "deadline-hero hero-ok" },
+      el("div", { class: "dh-left" },
+        el("div", { class: "dh-title" }, "Target Energization Date"),
+        el("div", { class: "dh-date" }, "—"),
+        el("div", { class: "dh-phrase" }, "Start a job to see the timeline")));
+  }
+  const d = Math.round((eDate - tDate) / 864e5);
   const cls = d > 60 ? "hero-ok" : d > 20 ? "hero-warn" : "hero-bad";
   const badge = d > 60 ? "On Track" : d > 20 ? "Monitor Closely" : d > 0 ? "Critical" : "Overdue";
   const wd  = Math.abs(d) + " day" + (Math.abs(d) !== 1 ? "s" : "");
