@@ -209,7 +209,7 @@ def _do_send_email(to_email: str, subject: str, body: str) -> dict:
 COOKIE = "overseer_session"
 MAX_FAILURES = 5
 SECURITY_HEADERS = {
-    "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "Content-Security-Policy": "default-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'self'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
@@ -800,9 +800,20 @@ def main(argv=None):
                         help="call the models instead of using saved replies")
     args = parser.parse_args(argv)
     password = os.getenv("OVERSEER_APP_PASSWORD") or secrets.token_urlsafe(9)
+
+    # Seed default demo accounts (idempotent — skips existing usernames)
+    try:
+        from overseer.auth import seed_demo_users
+        seed_demo_users({
+            "admin":   os.getenv("OVERSEER_ADMIN_PASSWORD",   "admin123"),
+            "manager": os.getenv("OVERSEER_MANAGER_PASSWORD", "manager123"),
+            "junior":  os.getenv("OVERSEER_JUNIOR_PASSWORD",  "junior123"),
+        })
+        print("Accounts: admin/admin123  manager/manager123  junior/junior123")
+    except Exception as _e:
+        print(f"Warning: could not seed users: {_e}")
+
     print(f"Open      http://127.0.0.1:{args.port}")
-    if not os.getenv("OVERSEER_APP_PASSWORD"):
-        print(f"Password  {password}   (new each start; set OVERSEER_APP_PASSWORD to fix it)")
     uvicorn.run(create_app(password, demo=not args.live), host="127.0.0.1", port=args.port,
                 log_level="warning")
 

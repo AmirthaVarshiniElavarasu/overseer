@@ -99,7 +99,11 @@ def compute_clocks(job_id: str, day: int) -> list:
                  for c in warranty_clocks(values, energization)] if warranty_doc else []
         if "quote_validity_days" in facts:
             doc = facts["quote_validity_days"]["doc_name"]
-            issued = document_date(texts[doc] or reader.read_text(reader.DATA / doc))
+            try:
+                _doc_text = texts[doc] or reader.read_text(reader.DATA / doc)
+            except (FileNotFoundError, OSError):
+                _doc_text = ""
+            issued = document_date(_doc_text)
             if issued:
                 expires = issued + timedelta(days=int(values["quote_validity_days"]))
                 found.append({**_clock("quote_validity", expires, f"quote dated {issued}",

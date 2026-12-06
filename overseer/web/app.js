@@ -129,7 +129,9 @@ function statTile(label, value, kind = "") {
   const valEl = el("div", { class: "stat-value" }, "0");
   animateCount(valEl, value);
   return el("div", { class: "stat-tile " + kind },
-    valEl, el("div", { class: "stat-label" }, label));
+    el("div", { class: "stat-accent" }),
+    valEl,
+    el("div", { class: "stat-label" }, label));
 }
 
 function animateCount(el, target) {
@@ -174,7 +176,7 @@ function ganttChart(forecasts, energizationStr, todayStr) {
   const maxD = new Date(Math.max(...allDates.map((d) => d.getTime())));
   maxD.setDate(1); maxD.setMonth(maxD.getMonth() + 2);
 
-  const ROW = 44, PL = 118, PR = 24, PT = 32, PB = 38;
+  const ROW = 36, PL = 54, PR = 24, PT = 32, PB = 38;
   const W = 740, chartW = W - PL - PR;
   const H = PT + forecasts.length * ROW + PB;
 
@@ -264,29 +266,39 @@ function ganttChart(forecasts, energizationStr, todayStr) {
 function supplyMap(links, shared) {
   if (!links.length) return emptyMsg("No sub-suppliers named yet.");
   const hot = new Set(shared.map((s) => s.sub));
+  const shortV = (v) => v.replace(/^TEST-VENDOR-/, "V-");
   const vendors = [...new Set(links.map((l) => l.vendor))].sort();
   const subs    = [...new Set(links.map((l) => l.sub))].sort();
-  const H = Math.max(vendors.length, subs.length) * 54 + 16;
-  const rowY = (list, name) => (list.indexOf(name) + 0.5) * (H / list.length);
+  const LEGEND  = 24;
+  const ROW     = 40;
+  const H       = Math.max(vendors.length, subs.length) * ROW + LEGEND;
+  const rowY    = (list, name) => LEGEND + (list.indexOf(name) + 0.5) * ((H - LEGEND) / list.length);
 
   const root = svg("svg", { viewBox: `0 0 620 ${H}`, class: "map", role: "img",
     "aria-label": "Supply chain map" });
 
+  // Legend
+  root.append(svg("line", { x1: 10, y1: 10, x2: 40, y2: 10, class: "edge hot" }));
+  root.append(svg("text", { x: 46, y: 14, "font-size": "10", fill: "var(--bad)" }, "shared — correlated risk"));
+  root.append(svg("line", { x1: 220, y1: 10, x2: 250, y2: 10, class: "edge" }));
+  root.append(svg("text", { x: 256, y: 14, "font-size": "10", fill: "var(--muted2)" }, "sole supplier"));
+
   for (const l of links) {
     root.append(svg("line", {
-      x1: 190, y1: rowY(vendors, l.vendor), x2: 430, y2: rowY(subs, l.sub),
+      x1: 170, y1: rowY(vendors, l.vendor), x2: 430, y2: rowY(subs, l.sub),
       class: "edge" + (hot.has(l.sub) ? " hot" : "")
     }));
   }
 
   const box = (x, cy, label, kind, isHot) => {
-    root.append(svg("rect", { x, y: cy - 18, width: 180, height: 36, rx: "9", class: kind }));
-    root.append(svg("text", { x: x + 90, y: cy + 5, "text-anchor": "middle",
-      class: isHot ? "hot" : "" }, label));
+    const w = 150;
+    root.append(svg("rect", { x, y: cy - 13, width: w, height: 26, rx: "7", class: kind }));
+    root.append(svg("text", { x: x + w / 2, y: cy + 4, "text-anchor": "middle",
+      "font-size": "11", class: isHot ? "hot" : "" }, label));
   };
 
-  for (const v of vendors) box(10, rowY(vendors, v), v, "node", false);
-  for (const s of subs)    box(430, rowY(subs, s), s, "node" + (hot.has(s) ? " hot" : ""), hot.has(s));
+  for (const v of vendors) box(10,  rowY(vendors, v), shortV(v), "node", false);
+  for (const s of subs)    box(440, rowY(subs, s),    s,         "node" + (hot.has(s) ? " hot" : ""), hot.has(s));
 
   return root;
 }
@@ -461,6 +473,12 @@ function overview(view) {
 
 // ── APPROVALS TAB ─────────────────────────────────────────────────────────────
 
+function riskLevel(actionType, warnings) {
+  if (actionType === "SEND_PO" || warnings.length >= 2) return { label: "HIGH RISK",   cls: "risk-high" };
+  if (warnings.length >= 1)                             return { label: "MEDIUM RISK", cls: "risk-med"  };
+  return                                                       { label: "LOW RISK",    cls: "risk-low"  };
+}
+
 function approvals(view) {
   const pending = view.approvals.filter((a) => a.status === "pending").length;
   $("count").hidden = !pending;
@@ -469,26 +487,35 @@ function approvals(view) {
   const statusKind = { pending: "warn", approved: "ok", rejected: "bad", withdrawn: "bad" };
 
   const cards = view.approvals.map((a) => {
-    const review  = a.payload.review || {};
-    const inner   = a.payload.payload || {};
+    const review   = a.payload.review || {};
+    const inner    = a.payload.payload || {};
     const warnings = review.warnings || [];
+    const risk     = riskLevel(a.action_type, warnings);
+
+    const vendorMatch = a.description.match(/TEST-VENDOR-[A-F]/);
+    const vendorTag   = vendorMatch
+      ? el("span", { class: "approval-vendor" }, vendorMatch[0])
+      : null;
 
     const head = el("div", { class: "approval-head" },
       el("span", { class: "approval-type" }, a.action_type.replaceAll("_", " ")),
+      vendorTag,
       el("span", { class: "approval-title" }, a.description),
+      el("span", { class: "approval-risk " + risk.cls }, risk.label),
       tag(a.status, statusKind[a.status] || "warn"));
 
     const body = el("div", { class: "approval-body" },
       ...warnings.map((w) => el("div", { class: "alert-bar" }, el("span", {}, w))),
       inner.source_quote ? el("div", { class: "approval-quote" },
-        el("div", { class: "approval-quote-label" }, "Source quote"),
+        el("div", { class: "approval-quote-label" }, "Source quote (Rule 7)"),
         el("span", {}, inner.source_quote)) : null,
       inner.message ? el("div", { class: "approval-message" }, inner.message) : null,
       review.unverified_planner_reason
         ? el("div", { class: "approval-reason" }, "Model's reason (unverified): " + review.unverified_planner_reason)
         : null);
 
-    const card = el("div", { class: "approval-card" }, head, body);
+    const card = el("div", { class: "approval-card" + (a.status === "pending" ? " card-pending" : "") },
+      head, body);
 
     if (a.status !== "pending") return card;
 
@@ -509,8 +536,8 @@ function approvals(view) {
 
     card.append(el("div", { class: "approval-decide" },
       nameIn, passIn, confIn,
-      el("button", { class: "btn primary sm", onclick: decide("approve") }, "✓ Approve"),
-      el("button", { class: "btn danger sm",  onclick: decide("reject")  }, "✕ Reject"),
+      el("button", { class: "btn primary sm", onclick: decide("approve") }, "Approve"),
+      el("button", { class: "btn danger sm",  onclick: decide("reject")  }, "Reject"),
       noteEl));
 
     return card;
@@ -523,7 +550,17 @@ function approvals(view) {
     for (const inp of card.querySelectorAll("input"))
       inp.value = typed.get(inp.dataset.key) || "";
 
+  const rule3Banner = el("div", { class: "rule3-banner" },
+    el("div", { class: "r3b-icon" }),
+    el("div", { class: "r3b-text" },
+      el("strong", {}, "Rule 3 — Human approval required"),
+      el("span", {}, "Every irreversible action (POs, fees, notices, commitments) must be approved by a human. The AI may only propose.")),
+    el("div", { class: "r3b-cli" },
+      el("span", { class: "r3b-cli-label" }, "CLI approval"),
+      el("code", {}, "python -m overseer.approve")));
+
   $("approvals").replaceChildren(
+    rule3Banner,
     ...(cards.length
       ? cards
       : [el("div", { class: "card" }, el("p", { class: "dim" }, "Nothing needs your approval."))]));
@@ -551,15 +588,85 @@ function messages(view) {
 
 // ── EVIDENCE TAB ──────────────────────────────────────────────────────────────
 
+function factStatus(f) {
+  if (f.superseded_by)                        return { label: "CONFLICT", cls: "fs-conflict" };
+  if (!f.source_text || !f.source_text.trim()) return { label: "MISSING",  cls: "fs-missing"  };
+  if (f.field.includes("sub_supplier") || f.field.includes("sub-supplier")) return { label: "X-RAY", cls: "fs-xray" };
+  return { label: "MATCH", cls: "fs-match" };
+}
+
 function evidence(view) {
+  const facts = view.facts || [];
+  const vendors = [...new Set(facts.map((f) => f.vendor))].sort();
+
+  let activeVendor = null;
+  let showConflicts = false;
+
+  const tableWrap = el("div", {});
+
+  function rebuild() {
+    const filtered = facts.filter((f) => {
+      if (activeVendor && f.vendor !== activeVendor) return false;
+      if (showConflicts && !f.superseded_by)         return false;
+      return true;
+    });
+
+    const rows = filtered.map((f) => {
+      const st = factStatus(f);
+      return el("tr", {},
+        el("td", {},
+          el("span", { class: "vendor-pill" }, f.vendor.replace("TEST-VENDOR-", "V-"))),
+        el("td", { class: "fact-doc" }, f.doc_name),
+        el("td", { class: "fact-field" }, f.field),
+        el("td", { class: "fact-value" }, f.value),
+        el("td", {},
+          el("div", { class: "fact-status-row" },
+            el("span", { class: "fact-status " + st.cls }, st.label),
+            el("span", { class: "src-quote" }, f.source_text || "—"))));
+    });
+
+    tableWrap.replaceChildren(
+      rows.length
+        ? el("div", { class: "scroll" },
+            el("table", {},
+              el("thead", {},
+                el("tr", {},
+                  el("th", {}, "Vendor"),
+                  el("th", {}, "Document"),
+                  el("th", {}, "Field"),
+                  el("th", {}, "Value"),
+                  el("th", {}, "Status / Source (Rule 7)"))),
+              el("tbody", {}, ...rows)))
+        : emptyMsg("No facts match the filter."));
+  }
+
+  function filterBtn(label, active, onclick) {
+    return el("button", {
+      class: "ffb" + (active ? " ffb-active" : ""),
+      onclick,
+    }, label);
+  }
+
+  const filterBar = el("div", { class: "facts-filter-bar" });
+
+  function rebuildFilterBar() {
+    filterBar.replaceChildren(
+      filterBtn("All", !activeVendor && !showConflicts, () => { activeVendor = null; showConflicts = false; rebuildFilterBar(); rebuild(); }),
+      filterBtn("Conflicts", showConflicts, () => { showConflicts = !showConflicts; activeVendor = null; rebuildFilterBar(); rebuild(); }),
+      ...vendors.map((v) =>
+        filterBtn(v.replace("TEST-VENDOR-", "V-"), activeVendor === v,
+          () => { activeVendor = activeVendor === v ? null : v; showConflicts = false; rebuildFilterBar(); rebuild(); })));
+  }
+
+  rebuildFilterBar();
+  rebuild();
+
   $("evidence").replaceChildren(
-    el("h2", { class: "section" }, "Extracted facts with source text"),
-    dataTable(
-      ["Vendor", "Document", "Field", "Value", "Source text"],
-      view.facts.map((f) => [
-        f.vendor, f.doc_name, f.field, f.value,
-        el("span", { class: "src-quote" }, f.source_text),
-      ])));
+    el("div", { class: "facts-header" },
+      el("h2", { class: "section", style: "margin:0" }, "Extracted Facts"),
+      el("span", { class: "dim small" }, facts.length + " facts · every row has an exact source quote")),
+    filterBar,
+    tableWrap);
 }
 
 // ── ACTIVITY / AUDIT LOG TAB ──────────────────────────────────────────────────
@@ -1048,6 +1155,8 @@ async function refresh() {
 
 $("login").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const btn = $("login").querySelector("button[type=submit]");
+  btn.disabled = true; btn.textContent = "Signing in…";
   try {
     const username = $("username") ? $("username").value.trim() : "";
     await call("/api/login", { username, password: $("password").value });
@@ -1055,7 +1164,24 @@ $("login").addEventListener("submit", async (e) => {
     if ($("username")) $("username").value = "";
     $("login-error").textContent = "";
     await showApp();
-  } catch (err) { $("login-error").textContent = err.message; }
+  } catch (err) {
+    $("login-error").textContent = err.message;
+    btn.disabled = false; btn.textContent = "Sign in";
+  }
+});
+
+// Role chip — click to prefill username + default password, then submit
+const ROLE_DEFAULTS = { admin: "admin123", manager: "manager123", junior: "junior123" };
+document.querySelectorAll(".login-role-chip[data-role]").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    document.querySelectorAll(".login-role-chip").forEach((c) => c.classList.remove("active"));
+    chip.classList.add("active");
+    const role = chip.dataset.role;
+    if ($("username")) $("username").value = role;
+    if ($("password")) $("password").value = ROLE_DEFAULTS[role] || "";
+    // Auto-submit after a brief visual pause so the user sees the chip highlight
+    setTimeout(() => $("login").requestSubmit(), 220);
+  });
 });
 
 $("setup-form").addEventListener("submit", async (e) => {

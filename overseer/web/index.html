@@ -4,47 +4,72 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Overseer — Procurement Agent</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 
   <!-- LOGIN -->
   <div id="login-wrap" class="login-wrap">
-    <form id="login" class="login-card" autocomplete="on">
-      <div class="login-brand">
-        <svg width="40" height="40" viewBox="0 0 38 38" fill="none" aria-hidden="true">
-          <circle cx="19" cy="19" r="18" stroke="#9747FF" stroke-width="1.5"/>
-          <ellipse cx="19" cy="19" rx="8" ry="13" stroke="#9747FF" stroke-width="1.5"/>
-          <line x1="1" y1="19" x2="37" y2="19" stroke="#9747FF" stroke-width="1.5"/>
-          <circle cx="19" cy="19" r="3.5" fill="#9747FF"/>
-        </svg>
+
+    <!-- LEFT: brand panel -->
+    <div class="login-brand-panel" aria-hidden="true">
+      <div class="login-brand-panel-bg"></div>
+      <div class="lbp-logo">
+        <div class="brand-icon" style="width:38px;height:38px;border-radius:10px">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
         <span>Overseer</span>
       </div>
-      <p class="login-sub">AI Procurement Agent · Project Helix</p>
-      <label class="field">
-        <span>Username</span>
-        <input id="username" type="text" autocomplete="username" placeholder="Enter username" required>
-      </label>
-      <label class="field">
-        <span>Password</span>
-        <input id="password" type="password" autocomplete="current-password" placeholder="Enter password" required>
-      </label>
-      <button type="submit" class="btn primary full">Sign in →</button>
-      <p class="err-msg" id="login-error" role="alert"></p>
-      <p class="synthetic-note">⚠ TEST DATA — all vendors are synthetic</p>
-    </form>
+      <div class="lbp-copy">
+        <p class="lbp-eyebrow">AI Procurement Agent</p>
+        <h1 class="lbp-headline">Watch every vendor.<br>Miss nothing.</h1>
+        <p class="lbp-desc">Overseer runs your 21-day procurement simulation — extracting facts, flagging conflicts, and surfacing approvals before they block your project.</p>
+        <ul class="lbp-features">
+          <li>Kill-safe state — resume from any SIGKILL, zero duplicates</li>
+          <li>Truth Recall — conflicts detected automatically across docs</li>
+          <li>Approval gate — humans decide every irreversible action</li>
+          <li>X-Ray — shared sub-suppliers flagged across vendor chain</li>
+        </ul>
+      </div>
+      <p class="lbp-footer">Kaya AI · Grand Challenge 2026 · Track 01, Challenge 1.3</p>
+    </div>
+
+    <!-- RIGHT: form -->
+    <div class="login-form-panel">
+      <form id="login" class="login-card" autocomplete="on">
+        <h2 class="login-heading">Sign in</h2>
+        <p class="login-sub">Enter your credentials to access Overseer</p>
+        <label class="field">
+          <span>Email</span>
+          <input id="username" type="text" autocomplete="username" placeholder="you@example.com" required>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="password" type="password" autocomplete="current-password" placeholder="••••••••" required>
+        </label>
+        <button type="submit" class="btn primary full">Sign in</button>
+        <p class="err-msg" id="login-error" role="alert"></p>
+        <div class="login-role-row">
+          <button type="button" class="login-role-chip" data-role="admin"><span class="lrc-name" style="color:var(--blue)">Admin</span><span class="lrc-desc">Full access</span></button>
+          <button type="button" class="login-role-chip" data-role="manager"><span class="lrc-name" style="color:var(--orange)">Manager</span><span class="lrc-desc">Can approve</span></button>
+          <button type="button" class="login-role-chip" data-role="junior"><span class="lrc-name" style="color:var(--muted)">Junior</span><span class="lrc-desc">View only</span></button>
+        </div>
+        <p class="synthetic-note">⚠ TEST DATA — all vendors are synthetic</p>
+      </form>
+    </div>
   </div>
 
   <!-- SETUP (password configuration via invitation link) -->
   <div id="setup-wrap" class="login-wrap" hidden>
+    <div class="login-form-panel" style="flex:none;width:100%;justify-content:center">
     <form id="setup-form" class="login-card" autocomplete="off">
       <div class="login-brand">
-        <svg width="40" height="40" viewBox="0 0 38 38" fill="none" aria-hidden="true">
-          <circle cx="19" cy="19" r="18" stroke="#9747FF" stroke-width="1.5"/>
-          <ellipse cx="19" cy="19" rx="8" ry="13" stroke="#9747FF" stroke-width="1.5"/>
-          <line x1="1" y1="19" x2="37" y2="19" stroke="#9747FF" stroke-width="1.5"/>
-          <circle cx="19" cy="19" r="3.5" fill="#9747FF"/>
-        </svg>
+        <div class="brand-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
         <span>Overseer</span>
       </div>
       <p class="login-sub">Set your password</p>
@@ -59,6 +84,7 @@
       <button type="submit" class="btn primary full">Set password →</button>
       <p class="err-msg" id="setup-error" role="alert"></p>
     </form>
+    </div>
   </div>
 
   <!-- APP -->
@@ -67,12 +93,9 @@
     <!-- TOP NAVIGATION BAR -->
     <header class="topnav">
       <div class="topnav-brand">
-        <svg width="22" height="22" viewBox="0 0 38 38" fill="none" aria-hidden="true">
-          <circle cx="19" cy="19" r="18" stroke="#9747FF" stroke-width="2"/>
-          <ellipse cx="19" cy="19" rx="8" ry="13" stroke="#9747FF" stroke-width="2"/>
-          <line x1="1" y1="19" x2="37" y2="19" stroke="#9747FF" stroke-width="1.5"/>
-          <circle cx="19" cy="19" r="3.5" fill="#9747FF"/>
-        </svg>
+        <div class="brand-icon brand-icon-sm">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
         <strong>Overseer</strong>
         <span id="mode" class="mode-badge"></span>
       </div>

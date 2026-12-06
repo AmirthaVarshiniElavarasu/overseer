@@ -293,6 +293,36 @@ def update_user(user_id: str, role: str | None, reports_to: str | None) -> tuple
     return True, ""
 
 
+def seed_demo_users(credentials: dict[str, str]) -> None:
+    """
+    Seed admin/manager/junior demo accounts with real passwords.
+    reports_to is wired by UUID: manager→admin, junior→manager.
+    Idempotent — skips any username that already exists.
+    """
+    conn = get_conn()
+    now = _now()
+
+    def _upsert(username: str, role: str, reports_to_id: str | None) -> str:
+        row = conn.execute("SELECT id FROM users WHERE username=?", (username,)).fetchone()
+        if row:
+            return row["id"]
+        plain = credentials.get(username, username + "123")
+        pw_hash = bcrypt.hashpw(plain.encode(), bcrypt.gensalt()).decode()
+        uid = str(uuid.uuid4())
+        conn.execute(
+            "INSERT INTO users (id, username, role, reports_to, password_hash, "
+            "setup_token, setup_token_expires, setup_token_attempts, created_at, created_by)"
+            " VALUES (?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?)",
+            (uid, username, role, reports_to_id, pw_hash, now, "seed"))
+        return uid
+
+    admin_id   = _upsert("admin",   "admin",   None)
+    manager_id = _upsert("manager", "manager", admin_id)
+    _upsert("junior", "junior", manager_id)
+    conn.commit()
+    conn.close()
+
+
 def reset_setup_token(user_id: str) -> str | None:
     """Generate a fresh setup token for an existing user (admin use only)."""
     user = get_user_by_id(user_id)

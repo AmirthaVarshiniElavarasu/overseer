@@ -57,7 +57,11 @@ def find_links(job_id: str, day: int, embed=None, vendor_docs=None) -> list:
         if fact["doc_name"] in docs:
             add(fact["vendor"], fact["value"], fact["doc_name"], fact["source_text"])
     for name, (vendor, text) in docs.items():
-        for line in (text or reader.read_text(reader.DATA / name)).splitlines():
+        try:
+            _doc_text = text or reader.read_text(reader.DATA / name)
+        except (FileNotFoundError, OSError):
+            _doc_text = ""
+        for line in _doc_text.splitlines():
             for sub in SUB.findall(line):
                 add(vendor, sub, name, " ".join(line.split()))
 

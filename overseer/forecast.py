@@ -133,7 +133,10 @@ def vendor_forecasts(job_id: str, up_to_day: int = None) -> list:
 
     history, results = load_history(), []
     for vendor, (_, fact) in sorted(newest.items()):
-        text = docs[fact["doc_name"]][1] or reader.read_text(reader.DATA / fact["doc_name"])
+        try:
+            text = docs[fact["doc_name"]][1] or reader.read_text(reader.DATA / fact["doc_name"])
+        except (FileNotFoundError, OSError):
+            text = ""
         results.append(forecast(fact, document_date(text), history.get(vendor, [])))
     return sorted(results, key=lambda r: (r["question_value_inr"] is not None,
                                           -(r["question_value_inr"] or 0), r["vendor"]))
