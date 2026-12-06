@@ -1018,6 +1018,12 @@ $("signout").addEventListener("click", async () => {
 $("job").addEventListener("change", (e) => {
   job = e.target.value; day = null; lastView = "";
   $("name").value = job;
+  // Switch back to Overview so the full project view is immediately visible
+  for (const btn of $("tabs").querySelectorAll("button[data-tab]")) {
+    const isOv = btn.dataset.tab === "overview";
+    btn.classList.toggle("on", isOv);
+    $(btn.dataset.tab).hidden = !isOv;
+  }
   refresh();
 });
 
