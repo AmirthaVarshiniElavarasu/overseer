@@ -371,6 +371,15 @@ function sharedCard(s) {
 
 function overview(view) {
   const st = view.status;
+  // Guard: daily_status may return a minimal error dict (no job data yet)
+  if (!Array.isArray(st.shared_suppliers)) st.shared_suppliers = [];
+  if (!Array.isArray(st.supply_links))     st.supply_links = [];
+  if (!Array.isArray(st.forecasts))        st.forecasts = [];
+  if (!Array.isArray(st.clocks))           st.clocks = [];
+  if (!Array.isArray(st.at_risk))          st.at_risk = [];
+  if (!Array.isArray(st.happened))         st.happened = [];
+  if (!st.date)                            st.date = "—";
+  if (!st.energization)                    st.energization = "—";
   const { delivered, unique } = view.integrity;
   const pending = view.approvals.filter((a) => a.status === "pending").length;
   const dups = delivered - unique;
