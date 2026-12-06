@@ -26,7 +26,9 @@ Overseer is a procurement agent that runs a 21-day simulated job on synthetic **
 
 ## Setup
 
-You need an invitation to the private repo [AmirthaVarshiniElavarasu/overseer](https://github.com/AmirthaVarshiniElavarasu/overseer). Accept it first. You also need Linux, Python 3, git and about 20 GB of free disk.
+You need an invitation to the private repo [AmirthaVarshiniElavarasu/overseer](https://github.com/AmirthaVarshiniElavarasu/overseer). Accept it first. You also need Python 3.10+, git and about 20 GB of free disk. Linux, macOS and Windows are all supported.
+
+**Linux / macOS**
 
 ```bash
 git clone https://github.com/AmirthaVarshiniElavarasu/overseer.git
@@ -36,7 +38,19 @@ bash setup.sh
 source .venv/bin/activate
 ```
 
-`setup.sh` installs Ollama if missing, downloads three models, installs the Python packages, runs the tests and checks that each model replies. Model replies can take over a minute on a laptop. Run every later command from the `overseer` folder with Ollama running.
+**Windows (PowerShell)**
+
+Install [Ollama for Windows](https://ollama.com/download/windows) first, then:
+
+```powershell
+git clone https://github.com/AmirthaVarshiniElavarasu/overseer.git
+cd overseer
+git switch development
+.\setup.ps1
+.\.venv\Scripts\Activate.ps1
+```
+
+`setup.sh` / `setup.ps1` downloads three models, installs the Python packages, runs the tests and checks that each model replies. Model replies can take over a minute on a laptop. Run every later command from the `overseer` folder with Ollama running.
 
 ## Checks
 
@@ -66,12 +80,23 @@ Repeat the command from check 2.
 
 ### 4. Kill it mid-run, then resume
 
+**Linux / macOS**
+
 ```bash
 timeout -s KILL 2.5 python -u -m overseer.main --demo --seed 42 --job check-2
 python -m overseer.main --demo --seed 42 --job check-2
 ```
 
-**Expect:** the first command stops partway with `Killed`. The second finishes the job. If the first one completes, retry with a shorter time and a new job name. If it is killed before showing any day, use a longer time.
+**Windows (PowerShell)**
+
+```powershell
+$p = Start-Process python -ArgumentList "-u -m overseer.main --demo --seed 42 --job check-2" -PassThru -NoNewWindow
+Start-Sleep -Milliseconds 2500
+Stop-Process -Id $p.Id -Force
+python -m overseer.main --demo --seed 42 --job check-2
+```
+
+**Expect:** the first command stops partway. The second finishes the job. If the first one completes before being killed, retry with a shorter delay and a new job name. If it is killed before showing any day, use a longer delay.
 
 ### 5. Check for duplicates
 

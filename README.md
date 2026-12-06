@@ -17,8 +17,11 @@ a quote that lapses while an order waits.
 
 ## Quick start
 
-You need Linux, Python 3.10 or newer, about 20 GB of free disk and an internet connection for
-setup. Everything runs locally afterwards, with no API keys.
+You need Python 3.10 or newer, about 20 GB of free disk and an internet connection for
+setup. Everything runs locally afterwards, with no API keys. Linux, macOS and Windows are
+all supported.
+
+**Linux / macOS**
 
 ```bash
 git clone https://github.com/AmirthaVarshiniElavarasu/overseer.git
@@ -26,6 +29,19 @@ cd overseer
 git switch development
 bash setup.sh                 # installs Ollama and three models, then runs the tests
 source .venv/bin/activate
+python -m overseer.webapp     # prints an address and a one-time password
+```
+
+**Windows (PowerShell)**
+
+Install [Ollama for Windows](https://ollama.com/download/windows) first, then:
+
+```powershell
+git clone https://github.com/AmirthaVarshiniElavarasu/overseer.git
+cd overseer
+git switch development
+.\setup.ps1                   # pulls models, installs packages, runs tests
+.\.venv\Scripts\Activate.ps1
 python -m overseer.webapp     # prints an address and a one-time password
 ```
 
@@ -74,8 +90,19 @@ deliveries, updates deadlines, and then acts or asks.
 
 Kill it at any moment and start it again with the same job name:
 
+**Linux / macOS**
+
 ```bash
 timeout -s KILL 2.5 python -u -m overseer.main --demo --seed 42 --job kill-1
+python -m overseer.main --demo --seed 42 --job kill-1
+```
+
+**Windows (PowerShell)**
+
+```powershell
+$p = Start-Process python -ArgumentList "-u -m overseer.main --demo --seed 42 --job kill-1" -PassThru
+Start-Sleep -Milliseconds 2500
+Stop-Process -Id $p.Id -Force
 python -m overseer.main --demo --seed 42 --job kill-1
 ```
 
@@ -134,6 +161,12 @@ tested with the MCP library's own client, not with Amber.
 `--demo` reuses model replies saved in `demo_cache/cache.json`. Three demo runs with seed 42
 gave identical output. To call the models live, leave out `--demo`, or start the web app with
 `--live`; a run then takes several minutes.
+
+To set `OVERSEER_DEMO` as an environment variable before running:
+
+- Linux / macOS: `OVERSEER_DEMO=1 python -m overseer.main --seed 42`
+- Windows CMD: `set OVERSEER_DEMO=1 && python -m overseer.main --seed 42`
+- Windows PowerShell: `$env:OVERSEER_DEMO=1; python -m overseer.main --seed 42`
 
 ## Tests
 

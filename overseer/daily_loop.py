@@ -7,11 +7,12 @@ and Act or Ask. Conflict checking between facts comes later.
 Resume safety (Rule 6): every write is either repeatable or part of one
 transaction, and each model reply is saved before it is acted on.
 """
-import fcntl
 import json
 import os
 from contextlib import contextmanager
 from datetime import datetime, timezone
+
+from filelock import FileLock, Timeout
 
 from overseer import reader
 from overseer.approvals import propose, withdraw
@@ -37,12 +38,15 @@ class AlreadyRunning(Exception):
 def job_lock():
     """One runner per database. The OS releases the lock if the process is killed."""
     path = os.getenv("OVERSEER_DB", str(DB_PATH)) + ".lock"
-    with open(path, "w") as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise AlreadyRunning(path) from None
+    lock = FileLock(path, timeout=0)
+    try:
+        lock.acquire()
+    except Timeout:
+        raise AlreadyRunning(path) from None
+    try:
         yield
+    finally:
+        lock.release()
 
 
 def _now() -> str:

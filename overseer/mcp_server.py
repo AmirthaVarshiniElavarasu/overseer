@@ -69,9 +69,11 @@ def start_job(job_id: str) -> dict:
     with open(log, "w") as out:
         # its own session and no shared pipes: it outlives this server and
         # cannot write into the MCP conversation
+        extra = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+                 if sys.platform == "win32" else {"start_new_session": True})
         _runner = subprocess.Popen(command + ([] if LIVE else ["--demo"]), cwd=ROOT,
                                    stdin=subprocess.DEVNULL, stdout=out,
-                                   stderr=subprocess.STDOUT, start_new_session=True)
+                                   stderr=subprocess.STDOUT, **extra)
     return _result(f"Job {job_id} started.", "match", next_actions=["call job_status"],
                    process_id=_runner.pid)
 

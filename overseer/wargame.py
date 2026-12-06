@@ -22,6 +22,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+# On Windows proc.kill() calls TerminateProcess(exit_code=1); on Unix it's -SIGKILL.
+_KILL_CODE = 1 if sys.platform == "win32" else -signal.SIGKILL
+
 from overseer.scenario import DAYS
 
 ROOT = Path(__file__).parent.parent
@@ -170,7 +173,7 @@ def play(seed: int, base: Path, kills: int = 3) -> dict:
         proc = _start(killed, seed)
         time.sleep(rng.uniform(0.0, duration * 0.5))
         proc.kill()
-        landed += _finish(proc) == -signal.SIGKILL
+        landed += _finish(proc) == _KILL_CODE
     ok = _finish(_start(killed, seed)) == 0 and ok
 
     result = {"seed": seed, "finished": ok, "kills": landed, "matches_reference": False,
