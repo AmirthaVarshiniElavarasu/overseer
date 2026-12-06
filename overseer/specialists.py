@@ -35,7 +35,8 @@ FIELDS = {
     "price_change_clause": ("a clause or notice that prices may change", r"\bprices?\b.*(revis|chang|escalat)|(revis|chang|escalat).*\bprices?\b", "text"),
     "lead_time_weeks": ("quoted lead time", r"lead time", "weeks"),
     "sub_supplier": ("another company making or supplying a part; one entry per company",
-                    os.getenv("OVERSEER_SUB_MUST_CONTAIN", r"TEST-SUB-"), "sub"),
+                    os.getenv("OVERSEER_SUB_MUST_CONTAIN",
+                              r"Bharatiya-Controls|Indus-Pumps|National-Coatings|Rajputana-Steel"), "sub"),
     "delay_weeks": ("a reported delay", r"delay|postpone|slip", "weeks"),
     "revised_price_inr": ("a new price replacing an earlier one", r"revis|new price", "inr"),
     "site_delivery_date": ("date of delivery to site", r"deliver", "date"),
@@ -52,6 +53,10 @@ READERS = {
     "schedule_checker": ("site_delivery_date", "warranty_months", "storage_limit_months",
                          "extension_notice_days"),
 }
+# Fields that can appear multiple times for the same vendor (each value is a distinct entity).
+# check_conflict is skipped for these — a second Rajputana-Steel fact is not a conflict with
+# the first Bharatiya-Controls fact; both are valid sub-suppliers.
+MULTI_VALUE_FIELDS = {"sub_supplier"}
 ROUTES = {"quote": "quote_reader", "submittal": "spec_checker", "email": "email_reader",
           "warranty": "schedule_checker"}
 
@@ -165,7 +170,8 @@ def _read_value(kind: str, quote: str):
         # "6-month storage limit" names the limit; it is not the notice period in days
         return _one(rf"\b(\d+) {kind[:-1]}s?\b", quote)
     if kind == "sub":
-        _sub_pat = os.getenv("OVERSEER_SUB_PATTERN", r"TEST-SUB-[A-D]")
+        _sub_pat = os.getenv("OVERSEER_SUB_PATTERN",
+                             r"Bharatiya-Controls|Indus-Pumps|National-Coatings|Rajputana-Steel")
         return _one(rf"\b(?:{_sub_pat})\b", quote)
     if kind == "after_colon":
         return quote.split(":", 1)[-1].strip().rstrip(".") or None
@@ -275,13 +281,14 @@ def save_facts(job_id: str, document: dict, facts: list, collection, embed) -> l
             # Fall through: fact is in DB, live, no supersede yet — check_conflict
             # may have been killed before it ran.
 
-        old = check_conflict(job_id, fact["vendor"], fact["field"], fact_id)
-        if old:
-            supersede_fact(old["id"], fact_id)
-            reopen_on_supersede(job_id, old["id"], fact_id)
-            flag_stale_approvals(job_id, fact["vendor"])
-            conflicts.append({"old": old, "new_id": fact_id,
-                              "field": fact["field"], "vendor": fact["vendor"]})
+        if fact["field"] not in MULTI_VALUE_FIELDS:
+            old = check_conflict(job_id, fact["vendor"], fact["field"], fact_id)
+            if old:
+                supersede_fact(old["id"], fact_id)
+                reopen_on_supersede(job_id, old["id"], fact_id)
+                flag_stale_approvals(job_id, fact["vendor"])
+                conflicts.append({"old": old, "new_id": fact_id,
+                                  "field": fact["field"], "vendor": fact["vendor"]})
     return conflicts
 
 

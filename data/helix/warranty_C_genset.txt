@@ -1,0 +1,73 @@
+WARRANTY AND DELIVERY SCHEDULE
+Indus Power Solutions Pvt. Ltd.
+143-A, SIPCOT Industrial Complex, Hosur – 635 109, Tamil Nadu
+CIN: U40100TN2005PLC055873 | GST: 33AAACI7291K1ZB
+
+Document Reference  : IPS/HLX/WDS-C/2026/0019
+Issued to           : Project Helix Procurement Team, Pune
+Project             : Project Helix, 500-bed Tertiary Care Hospital, Pune
+Purchase Order Ref  : (To be inserted on confirmation)
+Date of Issue       : 5 December 2026
+
+─────────────────────────────────────────────────────────────────
+1. EQUIPMENT DESCRIPTION
+─────────────────────────────────────────────────────────────────
+This warranty and delivery schedule covers the following equipment supplied under
+package HLX-ELEC-DG-01:
+
+  • 2 (two) standby diesel generator sets, each 1500 kVA at 0.8 pf (1200 kW),
+    415 V, 3-phase, 50 Hz, with automatic mains failure (AMF) control panels
+  • Each set includes: Perkins/KOEL engine (or accepted equivalent),
+    Stamford/Leroy-Somer alternator, day-tank (500 L), base-frame with anti-
+    vibration mounts, exhaust silencers (critical-grade, 25 dBA attenuation),
+    battery charger and start batteries
+
+─────────────────────────────────────────────────────────────────
+2. DELIVERY SCHEDULE
+─────────────────────────────────────────────────────────────────
+Delivery to site: 15 December 2026 for both generator sets and AMF panels.
+
+Installation, testing, and commissioning: within 8 weeks of site delivery,
+subject to DG room civil completion and fuel system readiness.
+
+─────────────────────────────────────────────────────────────────
+3. WARRANTY TERMS
+─────────────────────────────────────────────────────────────────
+Warranty period: 24 months from date of commissioning of the facility.
+
+Warranty covers all defects in materials and workmanship arising under normal
+operating conditions. Consumables (filters, belts, lubricants) and damage due
+to overloading are excluded.
+
+On-site warranty response: within 24 hours for critical faults, 72 hours for
+non-critical faults from time of written notification.
+
+─────────────────────────────────────────────────────────────────
+4. STORAGE AND PRESERVATION CLAUSE
+─────────────────────────────────────────────────────────────────
+This warranty clause is conditional on proper storage before commissioning.
+If the equipment is to be stored for more than 6 months after delivery to site,
+Indus Power Solutions must be notified in writing to arrange the preservation
+treatment programme.
+
+Failure to notify will void the alternator and engine warranty for degradation
+attributable to improper storage conditions.
+
+Written notice for a storage extension must be submitted at least 30 days before the 6-month storage limit is reached.
+
+─────────────────────────────────────────────────────────────────
+5. ANNUAL MAINTENANCE CONTRACT
+─────────────────────────────────────────────────────────────────
+Post-warranty AMC available at INR 4,80,000 per year per set, covering 4
+scheduled services and unlimited breakdown calls during contract hours.
+
+─────────────────────────────────────────────────────────────────
+6. AUTHORISED SERVICE PARTNER FOR PUNE REGION
+─────────────────────────────────────────────────────────────────
+  Vasanth Power Services Pvt. Ltd., Pimpri-Chinchwad, Pune.
+  Service contact: service@vasanthpower.invalid
+
+Issued by:
+Krishnaswamy Rajan, Manager – Contracts and Warranty
+Indus Power Solutions Pvt. Ltd.
+Email: contracts@induspwr.invalid

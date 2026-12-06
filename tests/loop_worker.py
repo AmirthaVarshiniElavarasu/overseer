@@ -7,7 +7,7 @@ from overseer.db import init_db
 from overseer.mailbox import Mailbox
 from tests.fakes import fake_embed, fake_planner, fake_specialist
 
-JOB_ID = "alpha-test"
+JOB_ID = "helix-test"
 
 
 def slow_planner(prompt):

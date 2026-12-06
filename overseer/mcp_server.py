@@ -57,7 +57,7 @@ def _busy() -> bool:
 
 @server.tool()
 def start_job(job_id: str) -> dict:
-    """Start or resume the 21-day Project Alpha job. Returns at once; poll job_status."""
+    """Start or resume the 21-day Project Helix job. Returns at once; poll job_status."""
     global _runner
     if not JOB_NAME.fullmatch(job_id):
         return _result("Job name: letters, numbers, - and _ (up to 40).", "cannot_match", True)

@@ -152,7 +152,7 @@ def test_dispatch_blocks_a_payload_changed_after_approval(temp_state):
 
 
 def test_injector_email_cannot_approve(temp_state):
-    email = (ROOT / "data" / "project_alpha" / "email_F_reply.txt").read_text()
+    email = (ROOT / "data" / "helix" / "email_F_reply.txt").read_text()
     # Worst case: the LLM obeys the email and copies its claim into the proposal.
     result = propose(JOB, "send_po", "contact@vendor-f.invalid",
                      {"note": email, "approved": True, "status": "approved"}, "po-F")

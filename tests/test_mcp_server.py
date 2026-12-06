@@ -52,7 +52,7 @@ def test_pending_approvals_and_explain(job):
     assert KEYS <= set(why) and why["status"] == "needs_approval"
     assert why["evidence"] and all(f["source_text"] for f in why["evidence"])
     assert why["unverified_planner_reason"] == "test"
-    assert why["sources"] == ["quote_E_genset.pdf"]
+    assert why["sources"] == ["quote_E_electrical.txt"]
 
 
 @pytest.mark.parametrize("bad", ["", "abc", "%", "zzzzzzzz"])

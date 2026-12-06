@@ -68,7 +68,7 @@ def _query(sql, *args) -> list:
 def create_job(job_id: str, seed: int):
     """Add the job and its scripted events. Safe to repeat."""
     statements = [(
-        "INSERT OR IGNORE INTO jobs VALUES (?, 'Project Alpha', 'pending', ?, ?, ?)",
+        "INSERT OR IGNORE INTO jobs VALUES (?, 'Project Helix', 'pending', ?, ?, ?)",
         (job_id, seed, _now(), _now()))]
     for day, vendor, doc_name, text in EVENTS:
         statements.append((

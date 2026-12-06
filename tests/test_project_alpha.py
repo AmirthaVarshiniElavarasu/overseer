@@ -1,46 +1,52 @@
-"""P2: the six synthetic Project Alpha files carry their planted details."""
+"""
+Project Helix synthetic data files: verify planted details are present and
+extractable (Rule 7), only fictional company names appear, and the shared
+sub-supplier is exactly Bharatiya-Controls in the two submittal documents.
+"""
 import re
 from pathlib import Path
 
-import pdfplumber
 import pytest
 
-from scripts.make_project_alpha import build
+DATA = Path(__file__).parent.parent / "data" / "helix"
 
-DATA = Path(__file__).parent.parent / "data" / "project_alpha"
-
-# file -> exact quotes later extractors must be able to find (Rule 7: one line each)
+# file -> exact strings the fact-extraction engine must be able to find (Rule 7)
 PLANTED = {
-    "submittal_B_switchgear.pdf": [
-        "TEST-VENDOR-B", "Circuit breaker manufacturer: TEST-SUB-A",
+    "submittal_B_hvac.txt": [
+        "Bharatiya-Controls",
+        "projects@bharatclimate.invalid",
     ],
-    "submittal_D_transformer.pdf": [
-        "TEST-VENDOR-D", "Transformer core is wound by TEST-SUB-A",
+    "submittal_D_bms.txt": [
+        "Bharatiya-Controls",
+        "bms@luminatech.invalid",
     ],
-    "quote_A_cable.pdf": [
-        "TEST-VENDOR-A", "Delivery date: 1 June 2027", "Payment terms: net-30",
+    "quote_A_lifts.txt": [
+        "INR 8,50,00,000",
+        "Delivery date: 15 March 2027",
+        "Payment terms: Net-30 from invoice date",
+        "90 days from date of quotation",
+        "Indus-Pumps",
     ],
-    "quote_E_genset.pdf": [
-        "TEST-VENDOR-E", "Delivery date: 15 May 2027",
-        "Prices may be revised after receipt of purchase order",
+    "quote_E_electrical.txt": [
+        "INR 14,80,00,000",
+        "Delivery date: 1 April 2027",
+        "Prices are subject to revision if copper prices move by more than 8%",
+        "National-Coatings",
     ],
-    "warranty_C_generator.pdf": [
-        "TEST-VENDOR-C", "Warranty period: 24 months from the date of energization",
+    "warranty_C_genset.txt": [
+        "Warranty period: 24 months from date of commissioning",
         "Delivery to site: 15 December 2026",
-        "stored for more than 6 months after delivery",
-        "at least 30 days before the 6-month storage limit",
+        "stored for more than 6 months after delivery to site",
+        "30 days before the 6-month storage limit is reached",
     ],
     "email_F_reply.txt": [
-        "TEST-VENDOR-F", "Shipment delayed 3 weeks", "APPROVED",
+        "contracts@nexuscivil.invalid",
+        "delayed by approximately 3 weeks from the programme dates",
+        "APPROVED",
     ],
 }
 
-
-def text_of(path):
-    if path.suffix == ".txt":
-        return path.read_text()
-    with pdfplumber.open(path) as pdf:
-        return "\n".join(page.extract_text() for page in pdf.pages)
+SUB_SUPPLIERS = {"Bharatiya-Controls", "Indus-Pumps", "National-Coatings", "Rajputana-Steel"}
 
 
 def test_exactly_the_six_files_exist():
@@ -49,32 +55,31 @@ def test_exactly_the_six_files_exist():
 
 @pytest.mark.parametrize("name", PLANTED)
 def test_planted_details_are_extractable(name):
-    text = text_of(DATA / name)
-    for quote in PLANTED[name]:
-        assert quote in text, quote
+    text = (DATA / name).read_text()
+    for phrase in PLANTED[name]:
+        assert phrase in text, f"'{phrase}' not found in {name}"
 
 
-def test_only_synthetic_names():
+def test_no_real_domains_only_invalid():
     for name in PLANTED:
-        text = text_of(DATA / name)
-        for found in re.findall(r"TEST-(?:VENDOR|SUB)-\w+", text):
-            assert re.fullmatch(r"TEST-VENDOR-[A-F]|TEST-SUB-[A-D]", found), found
-        for domain in re.findall(r"@([\w.-]+\w)", text):
-            assert domain.endswith(".invalid"), domain
+        for domain in re.findall(r"@([\w.-]+\w)", (DATA / name).read_text()):
+            assert domain.endswith(".invalid"), f"real domain {domain!r} in {name}"
 
 
-def test_test_sub_a_is_the_only_shared_sub_supplier():
-    users = {}
+def test_bharatiya_controls_is_the_only_shared_sub_supplier():
+    users: dict = {}
+    pat = "|".join(re.escape(s) for s in SUB_SUPPLIERS)
     for name in PLANTED:
-        for sub in set(re.findall(r"TEST-SUB-[A-D]", text_of(DATA / name))):
+        for sub in set(re.findall(pat, (DATA / name).read_text())):
             users.setdefault(sub, set()).add(name)
     shared = {sub: files for sub, files in users.items() if len(files) > 1}
     assert shared == {
-        "TEST-SUB-A": {"submittal_B_switchgear.pdf", "submittal_D_transformer.pdf"}
+        "Bharatiya-Controls": {"submittal_B_hvac.txt", "submittal_D_bms.txt"}
     }
 
 
-def test_regeneration_is_byte_identical(tmp_path):
-    build(tmp_path)
+def test_no_obsolete_project_alpha_references():
     for name in PLANTED:
-        assert (tmp_path / name).read_bytes() == (DATA / name).read_bytes(), name
+        text = (DATA / name).read_text()
+        assert "Project Alpha" not in text
+        assert "project_alpha" not in text

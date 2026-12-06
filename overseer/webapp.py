@@ -263,7 +263,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return _error("no such job", 404)
 
         body = await request.body()
-        # Save to uploads/{job_id}/ — never touches the project_alpha test fixtures
+        # Save to uploads/{job_id}/ — never touches the helix fixture files
         upload_dir = ROOT / "data" / "uploads" / job_id
         upload_dir.mkdir(parents=True, exist_ok=True)
         dest = upload_dir / filename

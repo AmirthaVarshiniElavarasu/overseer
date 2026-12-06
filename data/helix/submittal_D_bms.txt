@@ -1,0 +1,78 @@
+TECHNICAL SUBMITTAL
+Lumina BMS Technologies Ltd.
+Unit 7-B, Electronic City Phase II, Bengaluru – 560 100, Karnataka
+CIN: U72900KA2009PLC048231
+
+Document Reference  : LBT/HLX/SUB-D/0001/REV-0
+Submitted to        : Project Helix – MEP Procurement Team
+Project             : Project Helix, 500-bed Tertiary Care Hospital, Pune
+Date of Issue       : 22 November 2026
+Revision            : 0 – Issued for Approval
+
+─────────────────────────────────────────────────────────────────
+1. SCOPE OF WORK
+─────────────────────────────────────────────────────────────────
+Lumina BMS Technologies Ltd. proposes to design, supply, install, test, and
+commission a fully integrated Building Management System (BMS) for Project Helix,
+covering all five occupied blocks (Inpatient Block A, Inpatient Block B, OPD &
+Diagnostics, Critical Care Wing, and Central Utility Plant).
+
+The BMS scope includes:
+  • Central supervisory workstation with 24/7 monitoring capability (3 operator seats)
+  • Distributed controller network (DDC) covering 4,200 field points
+  • Integration with HVAC, medical gas, electrical sub-metering, fire detection, and
+    nurse call via open-protocol gateways (BACnet/IP and Modbus TCP)
+  • Trend logging, alarm management, and report generation
+  • Remote access via secure VPN for facilities management team
+
+─────────────────────────────────────────────────────────────────
+2. SYSTEM ARCHITECTURE
+─────────────────────────────────────────────────────────────────
+The system follows a three-tier hierarchy:
+  Level 1  – Field devices (sensors, actuators, meters)
+  Level 2  – Area controllers (one per zone, located in BMS panels)
+  Level 3  – Central supervisory server and workstations at the control room (Ground Floor)
+
+Communications backbone: Ethernet CAT-6A, 1 Gbps, with fibre uplinks between floors.
+
+─────────────────────────────────────────────────────────────────
+3. MAJOR COMPONENTS AND SUB-SUPPLIERS
+─────────────────────────────────────────────────────────────────
+SCADA controller hardware and industrial processing units are supplied by
+Bharatiya-Controls, our sole authorised hardware partner for supervisory
+control systems across the Indian subcontinent.
+
+Field sensors (temperature, humidity, CO2, differential pressure) are sourced
+from Rajputana-Steel, who manufacture sensor housings and manifold assemblies
+at their Jaipur facility under our OEM agreement.
+
+BACnet field controllers and I/O modules are manufactured in-house by Lumina BMS
+at our Bengaluru plant under ISO 9001:2015 and IEC 62443-2-4 certifications.
+
+─────────────────────────────────────────────────────────────────
+4. SCHEDULE
+─────────────────────────────────────────────────────────────────
+Quoted lead time: 16 weeks from purchase order and accepted submittal.
+Field installation to follow civil completion of service corridors and BMS panel
+rooms; exact dates to be coordinated with the construction programme.
+Delivery of SCADA server hardware is expected in early Q2 2027, subject to
+availability of server hardware from our component suppliers.
+
+─────────────────────────────────────────────────────────────────
+5. INTEGRATION INTERFACES
+─────────────────────────────────────────────────────────────────
+  • HVAC (Bharat Climate Systems): BACnet/IP gateway
+  • Medical gas (third party): Modbus TCP read-only
+  • Fire detection: Volt-free contact relay, dry contact
+  • Power metering: Modbus RTU via RS-485
+
+─────────────────────────────────────────────────────────────────
+6. WARRANTY
+─────────────────────────────────────────────────────────────────
+System warranty: 24 months from date of practical completion. Software support
+and OTA updates included for 36 months from commissioning.
+
+Submitted by:
+Suresh Iyer, General Manager – Projects & Commissioning
+Lumina BMS Technologies Ltd.
+Email: bms@luminatech.invalid

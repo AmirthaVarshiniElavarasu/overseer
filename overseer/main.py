@@ -31,7 +31,7 @@ def main(argv=None):
     from overseer.db import get_conn, init_db
     from overseer.mailbox import Mailbox
 
-    job_id = args.job or f"alpha-{args.seed}"
+    job_id = args.job or f"helix-{args.seed}"
     init_db()
     create_job(job_id, args.seed)
     clock = [time.time()]
