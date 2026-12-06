@@ -124,7 +124,7 @@ def test_reject_sends_nothing(client, mailbox):
 
 def test_job_view(client, mailbox):
     login(client)
-    create_job("web-2", seed=42)
+    create_job("web-2", seed=42, load_scenario=True)
     run_job("web-2", fake_planner, fake_specialist, fake_embed, mailbox)
     view = client.get("/api/jobs/web-2?day=12").json()
     assert view["days_done"] == 21 and view["running"] is False
