@@ -278,7 +278,19 @@ body {
 .notif-card.red    { border-color: rgba(255,90,110,.4);  background: rgba(255,90,110,.12); }
 .notif-card.green  { border-color: rgba(64,217,160,.4);  background: var(--greenA); }
 
-.notif-icon { font-size: 18px; flex-shrink: 0; }
+/* Coloured status dot inside notification cards (replaces emoji icon) */
+.notif-card .notif-dot {
+  position: static;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: none;
+}
+.notif-card.orange .notif-dot { background: var(--orange); }
+.notif-card.red    .notif-dot { background: var(--bad); }
+.notif-card.blue   .notif-dot { background: var(--blue); }
+.notif-card.green  .notif-dot { background: var(--green); }
+.notif-card.purple .notif-dot { background: var(--purple); }
 .notif-body { flex: 1; min-width: 0; }
 .notif-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notif-desc  { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -528,7 +540,7 @@ h2.section {
   letter-spacing: -.2px;
 }
 h2.section:first-child { margin-top: 0; }
-.s-icon { font-size: 16px; }
+/* .s-icon removed — emoji section icons stripped */
 
 /* ── STATUS TILES ───────────────────────────────────── */
 
@@ -844,7 +856,21 @@ tr:hover td { background: rgba(255,255,255,.025); }
 }
 .audit-row:hover { background: var(--card2); }
 
-.audit-icon { font-size: 16px; display: flex; align-items: center; justify-content: center; padding-top: 2px; }
+/* Coloured bar replacing emoji icon in audit rows */
+.audit-icon {
+  width: 4px; border-radius: 2px; align-self: stretch; min-height: 32px;
+  background: var(--muted2);
+}
+.audit-icon.fact          { background: var(--green); }
+.audit-icon.proposal      { background: var(--blue); }
+.audit-icon.warning       { background: var(--orange); }
+.audit-icon.clock         { background: var(--purple); }
+.audit-icon.xray          { background: var(--pink); }
+.audit-icon.trigger       { background: var(--orange); }
+.audit-icon.schedule      { background: var(--blue); }
+.audit-icon.refused       { background: var(--bad); }
+.audit-icon.withdrawn     { background: var(--muted); }
+.audit-icon.chatbot_email { background: var(--green); }
 .audit-day  { font-size: 11px; color: var(--muted); padding-top: 3px; white-space: nowrap; }
 .audit-body { display: flex; flex-direction: column; gap: 2px; }
 .audit-label { font-size: 12px; font-weight: 600; }

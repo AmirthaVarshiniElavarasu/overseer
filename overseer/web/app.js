@@ -353,7 +353,6 @@ function deadlineHero(energization, today) {
 function sharedCard(s) {
   return el("div", { class: "card" },
     el("div", { class: "alert-bar" },
-      el("span", {}, "⚠"),
       el("span", {}, `${s.sub} is shared by ${s.vendors.join(" and ")}. One disruption delays both orders.`)),
     s.late_days_if_disrupted !== null
       ? el("p", { class: "dim small" },
@@ -397,12 +396,12 @@ function overview(view) {
       statTile("duplicates blocked", dups,               dups ? "bad" : "ok")),
 
     // Deadline clocks — moved to top per requirements
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "⏱"), "Deadline clocks"),
+    el("h2", { class: "section" }, "Deadline clocks"),
     el("p", { class: "dim small" }, `Energization ${st.energization}  ·  Simulated date ${st.date}`),
     clockCards(st.clocks, st.date),
 
     // Daily status — also near the top
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "📋"), "Daily status"),
+    el("h2", { class: "section" }, "Daily status"),
     el("div", { class: "day-controls" },
       el("label", { class: "dim small" }, "Day "),
       dayPicker,
@@ -414,18 +413,18 @@ function overview(view) {
         : [el("div", { class: "day-log-line dim" }, "Nothing logged for this day.")])),
 
     // X-Ray
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "🔗"), "X-Ray — shared suppliers"),
+    el("h2", { class: "section" }, "X-Ray — shared suppliers"),
     ...(st.shared_suppliers.length
       ? [...st.shared_suppliers.map(sharedCard),
          el("div", { class: "map-wrap" }, supplyMap(st.supply_links, st.shared_suppliers))]
       : [el("div", { class: "map-wrap" }, supplyMap(st.supply_links, st.shared_suppliers))]),
 
     // Delivery timeline
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "📦"), "Delivery timeline"),
+    el("h2", { class: "section" }, "Delivery timeline"),
     el("div", { class: "gantt-wrap" }, ganttChart(st.forecasts, st.energization, st.date)),
 
     // Forecast table
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "📊"), "Vendor forecast detail"),
+    el("h2", { class: "section" }, "Vendor forecast detail"),
     dataTable(
       ["Vendor", "State", "Quoted", "Adjusted", "Days spare", "Slip ×", "Value of asking"],
       st.forecasts.map((f) => [
@@ -462,7 +461,7 @@ function approvals(view) {
       tag(a.status, statusKind[a.status] || "warn"));
 
     const body = el("div", { class: "approval-body" },
-      ...warnings.map((w) => el("div", { class: "alert-bar" }, el("span", {}, "⚠"), el("span", {}, w))),
+      ...warnings.map((w) => el("div", { class: "alert-bar" }, el("span", {}, w))),
       inner.source_quote ? el("div", { class: "approval-quote" },
         el("div", { class: "approval-quote-label" }, "Source quote"),
         el("span", {}, inner.source_quote)) : null,
@@ -525,7 +524,7 @@ function messages(view) {
       tag(m.status, statusKind[m.status] || "warn")));
 
   $("messages").replaceChildren(
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "📨"), "Outbox"),
+    el("h2", { class: "section" }, "Outbox"),
     rows.length
       ? el("div", { class: "card", style: "padding:0;overflow:hidden;" },
           el("div", { class: "msg-list" }, ...rows))
@@ -536,7 +535,7 @@ function messages(view) {
 
 function evidence(view) {
   $("evidence").replaceChildren(
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "🔍"), "Extracted facts with source text"),
+    el("h2", { class: "section" }, "Extracted facts with source text"),
     dataTable(
       ["Vendor", "Document", "Field", "Value", "Source text"],
       view.facts.map((f) => [
@@ -548,16 +547,16 @@ function evidence(view) {
 // ── ACTIVITY / AUDIT LOG TAB ──────────────────────────────────────────────────
 
 const ACT_META = {
-  proposal:      { icon: "📤", label: "Action proposed",       who: "Overseer AI",     kind: "proposal" },
-  fact:          { icon: "✅", label: "Fact extracted",         who: "Overseer AI",     kind: "fact" },
-  warning:       { icon: "⚠",  label: "Risk identified",        who: "Overseer AI",     kind: "warning" },
-  clock:         { icon: "⏱",  label: "Deadline computed",      who: "Overseer AI",     kind: "clock" },
-  xray:          { icon: "🔗", label: "Shared supplier found",  who: "Overseer AI",     kind: "xray" },
-  trigger:       { icon: "⚡", label: "Clock event triggered",  who: "System",          kind: "trigger" },
-  schedule:      { icon: "📅", label: "Schedule assessed",      who: "Overseer AI",     kind: "schedule" },
-  refused:       { icon: "🚫", label: "Unsafe input blocked",   who: "Security filter", kind: "refused" },
-  withdrawn:     { icon: "↩",  label: "Notice withdrawn",       who: "System",          kind: "withdrawn" },
-  chatbot_email: { icon: "📧", label: "Email sent",             who: "User via chat",   kind: "chatbot_email" },
+  proposal:      { label: "Action proposed",       who: "Overseer AI",     kind: "proposal" },
+  fact:          { label: "Fact extracted",         who: "Overseer AI",     kind: "fact" },
+  warning:       { label: "Risk identified",        who: "Overseer AI",     kind: "warning" },
+  clock:         { label: "Deadline computed",      who: "Overseer AI",     kind: "clock" },
+  xray:          { label: "Shared supplier found",  who: "Overseer AI",     kind: "xray" },
+  trigger:       { label: "Clock event triggered",  who: "System",          kind: "trigger" },
+  schedule:      { label: "Schedule assessed",      who: "Overseer AI",     kind: "schedule" },
+  refused:       { label: "Unsafe input blocked",   who: "Security filter", kind: "refused" },
+  withdrawn:     { label: "Notice withdrawn",       who: "System",          kind: "withdrawn" },
+  chatbot_email: { label: "Email sent",             who: "User via chat",   kind: "chatbot_email" },
 };
 
 function activity(view) {
@@ -584,9 +583,9 @@ function activity(view) {
       (!q || r.detail.toLowerCase().includes(q)));
     feedEl.replaceChildren(
       ...(filtered.length ? filtered.map((r) => {
-        const m = ACT_META[r.action] || { icon: "·", label: r.action, who: "System", kind: "default" };
+        const m = ACT_META[r.action] || { label: r.action, who: "System", kind: "default" };
         return el("div", { class: "audit-row" },
-          el("div", { class: "audit-icon " + m.kind }, m.icon),
+          el("div", { class: "audit-icon " + m.kind }),
           el("div", { class: "audit-day" }, r.day > 0 ? "Day " + r.day : "—"),
           el("div", { class: "audit-body" },
             el("div", { class: "audit-label" }, m.label),
@@ -598,7 +597,7 @@ function activity(view) {
   rebuild();
 
   $("activity").replaceChildren(
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "🗂"), "Audit Log"),
+    el("h2", { class: "section" }, "Audit Log"),
     el("div", { class: "audit-filters" },
       el("span", { class: "audit-count" }, view.log.length + " entries"),
       typeSel, textIn),
@@ -705,7 +704,7 @@ function initChatTab() {
                  "What's pending approval?", "What's the project status?"];
 
   $("chat").replaceChildren(
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "🤖"), "AI Assistant"),
+    el("h2", { class: "section" }, "AI Assistant"),
     el("p", { class: "dim small" },
       "Ask about project status, deadlines, vendors, or draft a vendor email. Answers come from project data only."),
     el("div", { class: "chat-chips" },
@@ -725,17 +724,17 @@ function buildNotifRow(view) {
 
   const pendingCount = (view.approvals || []).filter((a) => a.status === "pending").length;
   if (pendingCount > 0) {
-    items.push({ icon: "⏳", title: `${pendingCount} Pending Approval${pendingCount > 1 ? "s" : ""}`,
+    items.push({ title: `${pendingCount} Pending Approval${pendingCount > 1 ? "s" : ""}`,
       desc: "Action required from you", cls: "orange" });
   }
   const fired = (st.clocks || []).filter((c) => c.status === "fired").length;
   if (fired > 0) {
-    items.push({ icon: "🔥", title: `${fired} Deadline${fired > 1 ? "s" : ""} Fired`,
+    items.push({ title: `${fired} Deadline${fired > 1 ? "s" : ""} Fired`,
       desc: "Requires immediate action", cls: "red" });
   }
   const atRisk = (st.at_risk || []).length;
   if (atRisk > 0) {
-    items.push({ icon: "⚠", title: `${atRisk} Vendor${atRisk > 1 ? "s" : ""} at Risk`,
+    items.push({ title: `${atRisk} Vendor${atRisk > 1 ? "s" : ""} at Risk`,
       desc: "Delivery may be delayed", cls: "orange" });
   }
   if (!items.length) {
@@ -744,7 +743,7 @@ function buildNotifRow(view) {
   row.hidden = false;
   row.replaceChildren(...items.map((n) => {
     const card = el("div", { class: "notif-card " + n.cls },
-      el("div", { class: "notif-icon" }, n.icon),
+      el("div", { class: "notif-dot" }),
       el("div", { class: "notif-body" },
         el("div", { class: "notif-title" }, n.title),
         el("div", { class: "notif-desc"  }, n.desc)),
@@ -816,7 +815,7 @@ async function renderAdminTab() {
   }
 
   const treeEl = el("div", { class: "org-tree" },
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "🏢"), "Organisational Hierarchy"),
+    el("h2", { class: "section" }, "Organisational Hierarchy"),
     el("ul", {}, ...tree.map(buildNode)));
 
   // Create user form
@@ -854,7 +853,7 @@ async function renderAdminTab() {
     createBtn, createNote);
 
   pane.replaceChildren(
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "⚙"), "Administration"),
+    el("h2", { class: "section" }, "Administration"),
     overview, treeEl, form);
 }
 
@@ -961,7 +960,7 @@ function buildUploadPanel() {
   });
 
   return el("div", { class: "upload-panel" },
-    el("h2", { class: "section" }, el("span", { class: "s-icon" }, "📤"), "Upload document"),
+    el("h2", { class: "section" }, "Upload document"),
     el("p", { class: "dim small" },
       "Upload any text-based file (PDF, DOCX, TXT, JSON, CSV, MD, HTML, XML, YAML…). " +
       "Re-uploading a file with the same name replaces it and re-extracts all facts."),
