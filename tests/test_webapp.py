@@ -277,6 +277,38 @@ def test_upload_rejects_bad_extension(authed):
     assert r.status_code == 400
 
 
+def test_upload_rejects_empty_file(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "quote_empty.txt", "")
+    assert r.status_code == 400
+
+
+def test_upload_rejects_oversized_file(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "quote_big.txt",
+                b"x" * (10 * 1024 * 1024 + 1))
+    assert r.status_code == 413
+
+
+def test_upload_rejects_undecodable_text(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "quote_bad.txt", b"\xff\xfe\x80\x81")
+    assert r.status_code == 400
+
+
+def test_upload_rejects_corrupt_pdf(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "quote_bad.pdf", b"not a pdf")
+    assert r.status_code == 400
+
+
+def test_upload_filename_cannot_escape_the_job_folder(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "../../evil.txt", "Total price: INR 5,000")
+    assert r.status_code == 200
+    saved = ROOT / "data" / "uploads" / "web-upload" / "evil.txt"
+    try:
+        assert not (ROOT / "data" / "evil.txt").exists()
+        assert saved.exists()
+    finally:
+        saved.unlink(missing_ok=True)
+
+
 def test_the_page_script_is_valid_javascript():
     """A syntax error stops the whole page: nothing, not even sign-in, would work."""
     import shutil
