@@ -1091,3 +1091,33 @@ text.hot { fill: var(--bad); font-weight: 700; }
 .toast.ok   { background: var(--greenA);  color: var(--green); border: 1px solid rgba(64,217,160,.3); }
 .toast.warn { background: var(--orangeA); color: var(--orange); border: 1px solid rgba(255,180,92,.3); }
 .toast.err  { background: rgba(255,90,110,.12); color: var(--bad); border: 1px solid rgba(255,90,110,.3); }
+
+/* ── UPLOAD TAB — EXISTING FILES ─────────────────────────────────────────── */
+.upload-existing {
+  margin-top: 24px;
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+}
+.sub-section {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.existing-upload-row {
+  display: grid;
+  grid-template-columns: 1fr 160px 90px auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--card);
+  border-radius: var(--radius-sm);
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+}
+.eu-name   { font-size: 13px; font-weight: 500; color: var(--text); word-break: break-all; }
+.eu-vendor { font-size: 11px; }
+.eu-size   { font-size: 11px; }
+.btn.xs    { padding: 4px 10px; font-size: 11px; border-radius: 6px; }

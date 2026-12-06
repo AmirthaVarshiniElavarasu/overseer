@@ -863,69 +863,118 @@ async function renderAdminTab() {
 const VENDORS = ["TEST-VENDOR-A", "TEST-VENDOR-B", "TEST-VENDOR-C",
                  "TEST-VENDOR-D", "TEST-VENDOR-E", "TEST-VENDOR-F"];
 
+const _ACCEPT_TYPES = ".txt,.pdf,.docx,.json,.csv,.tsv,.md,.html,.xml,.yml,.yaml,.rst,.log,.ini,.toml";
+
+async function _doUpload(vendorCode, file, resultBox, btn, btnLabel) {
+  if (!job) { toast("Select a job first.", "warn"); return; }
+  btn.disabled = true;
+  btn.textContent = "Processing…";
+  resultBox.replaceChildren();
+  try {
+    const bytes = await file.arrayBuffer();
+    const resp = await fetch("/api/jobs/" + encodeURIComponent(job) + "/upload", {
+      method: "POST",
+      headers: {
+        "X-Overseer": "1",
+        "X-Upload-Vendor": vendorCode,
+        "X-Upload-Filename": file.name,
+        "Content-Type": file.type || "application/octet-stream",
+      },
+      body: bytes,
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || "Upload failed");
+    const replaced = data.replaced ? " (replaced existing)" : "";
+    const factsHtml = (data.facts || []).length
+      ? dataTable(["Field", "Value", "Source text"],
+          data.facts.map((f) => [f.field, f.value,
+            el("span", { class: "src-quote" }, f.source_text)]))
+      : el("p", { class: "dim small" }, "No facts extracted from this document.");
+    const conflicts = (data.conflicts || []);
+    const conflictsHtml = conflicts.length
+      ? el("div", { class: "warn-box" },
+          el("strong", {}, "Conflicts detected: "),
+          ...conflicts.map((c) =>
+            el("div", {}, c.vendor + " " + c.field + ": " + c.old.value + " → superseded")))
+      : null;
+    resultBox.replaceChildren(
+      el("p", { class: "dim small" }, file.name + replaced),
+      conflictsHtml || el("span", {}),
+      factsHtml);
+    toast((data.facts || []).length + " fact(s) extracted" + replaced + ".", "ok");
+    lastView = ""; refresh();
+    renderUploadTab();   // refresh existing files list
+  } catch (err) { toast(err.message, "err"); }
+  finally { btn.disabled = false; btn.textContent = btnLabel; }
+}
+
+async function renderUploadTab() {
+  if (!job) return;
+  const existingBox = $("upload-existing");
+  if (!existingBox) return;
+  existingBox.replaceChildren(el("p", { class: "dim small" }, "Loading…"));
+  try {
+    const data = await call("/api/jobs/" + encodeURIComponent(job) + "/uploads");
+    const uploads = data.uploads || [];
+    if (!uploads.length) {
+      existingBox.replaceChildren(el("p", { class: "dim small" }, "No documents uploaded yet."));
+      return;
+    }
+    const rows = uploads.map((u) => {
+      const replBtn = el("button", { class: "btn ghost xs" }, "Replace");
+      const fileIn  = el("input", { type: "file", accept: _ACCEPT_TYPES, style: "display:none" });
+      const result  = el("span", { class: "dim small" });
+      replBtn.addEventListener("click", () => fileIn.click());
+      fileIn.addEventListener("change", async () => {
+        const f = fileIn.files[0];
+        if (!f) return;
+        await _doUpload(u.vendor, f, result, replBtn, "Replace");
+      });
+      return el("div", { class: "existing-upload-row" },
+        el("span", { class: "eu-name" }, u.filename),
+        el("span", { class: "eu-vendor dim small" }, u.vendor),
+        el("span", { class: "eu-size dim small" }, (u.size / 1000).toFixed(1) + " k chars"),
+        replBtn,
+        fileIn,
+        result);
+    });
+    existingBox.replaceChildren(
+      el("h3", { class: "sub-section" }, "Uploaded documents"),
+      ...rows);
+  } catch (_) {
+    existingBox.replaceChildren(el("p", { class: "dim small" }, "Could not load document list."));
+  }
+}
+
 function buildUploadPanel() {
   const vendorSel = el("select", { class: "sidebar-select" },
     ...VENDORS.map((v) => { const o = el("option", {}, v); o.value = v; return o; }));
-  const fileIn = el("input", { type: "file", accept: ".txt,.pdf,.docx",
+  const fileIn = el("input", { type: "file", accept: _ACCEPT_TYPES,
                                class: "upload-file-input" });
   const btn = el("button", { class: "btn primary sm" }, "Upload & process");
   const resultBox = el("div", { class: "upload-result" });
 
   btn.addEventListener("click", async () => {
-    if (!job) { toast("Start a job first.", "warn"); return; }
     const file = fileIn.files[0];
     if (!file) { toast("Choose a file first.", "warn"); return; }
-    btn.disabled = true;
-    btn.textContent = "Uploading…";
-    resultBox.replaceChildren();
-    try {
-      const bytes = await file.arrayBuffer();
-      const resp = await fetch("/api/jobs/" + encodeURIComponent(job) + "/upload", {
-        method: "POST",
-        headers: {
-          "X-Overseer": "1",
-          "X-Upload-Vendor": vendorSel.value,
-          "X-Upload-Filename": file.name,
-          "Content-Type": file.type || "application/octet-stream",
-        },
-        body: bytes,
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Upload failed");
-      const factsHtml = (data.facts || []).length
-        ? dataTable(["Field", "Value", "Source text"],
-            data.facts.map((f) => [f.field, f.value,
-              el("span", { class: "src-quote" }, f.source_text)]))
-        : el("p", { class: "dim small" }, "No facts extracted from this document.");
-      const conflicts = (data.conflicts || []);
-      const conflictsHtml = conflicts.length
-        ? el("div", { class: "warn-box" },
-            el("strong", {}, "Conflicts detected: "),
-            ...conflicts.map((c) =>
-              el("div", {}, c.vendor + " " + c.field + ": " + c.old.value + " → superseded")))
-        : null;
-      resultBox.replaceChildren(
-        el("p", { class: "dim small" }, "Event ID: " + data.event_id),
-        conflictsHtml || el("span", {}),
-        factsHtml);
-      toast((data.facts || []).length + " fact(s) extracted.", "ok");
-      lastView = "";
-      refresh();
-    } catch (err) { toast(err.message, "err"); }
-    finally { btn.disabled = false; btn.textContent = "Upload & process"; }
+    await _doUpload(vendorSel.value, file, resultBox, btn, "Upload & process");
   });
 
   return el("div", { class: "upload-panel" },
     el("h2", { class: "section" }, el("span", { class: "s-icon" }, "📤"), "Upload document"),
-    el("p", { class: "dim small" }, "Send a vendor document (PDF, DOCX or TXT) for immediate fact extraction. The job must be created first."),
+    el("p", { class: "dim small" },
+      "Upload any text-based file (PDF, DOCX, TXT, JSON, CSV, MD, HTML, XML, YAML…). " +
+      "Re-uploading a file with the same name replaces it and re-extracts all facts."),
     el("label", { class: "upload-row" }, el("span", {}, "Vendor"), vendorSel),
-    el("label", { class: "upload-row" }, el("span", {}, "File (.txt .pdf .docx)"), fileIn),
+    el("label", { class: "upload-row" }, el("span", {}, "File"), fileIn),
     btn,
-    resultBox);
+    resultBox,
+    el("div", { id: "upload-existing", class: "upload-existing" }));
 }
 
 function initUploadTab() {
   $("upload").replaceChildren(buildUploadPanel());
+  renderUploadTab();
 }
 
 // ── RENDER ────────────────────────────────────────────────────────────────────
@@ -1017,13 +1066,16 @@ $("signout").addEventListener("click", async () => {
 
 $("job").addEventListener("change", (e) => {
   job = e.target.value; day = null; lastView = "";
-  $("name").value = job;
+  // Clear the new-job name input so it doesn't look like a rename field
+  $("name").value = "";
+  $("name").placeholder = "New job name";
   // Switch back to Overview so the full project view is immediately visible
   for (const btn of $("tabs").querySelectorAll("button[data-tab]")) {
     const isOv = btn.dataset.tab === "overview";
     btn.classList.toggle("on", isOv);
     $(btn.dataset.tab).hidden = !isOv;
   }
+  renderUploadTab();   // refresh uploads list for new job
   refresh();
 });
 
@@ -1053,8 +1105,9 @@ $("tabs").addEventListener("click", (e) => {
     other.classList.toggle("on", other === btn);
     $(other.dataset.tab).hidden = other !== btn;
   }
-  // Render admin tab on demand when selected
-  if (btn.dataset.tab === "admin") renderAdminTab();
+  // Render on-demand tabs
+  if (btn.dataset.tab === "admin")  renderAdminTab();
+  if (btn.dataset.tab === "upload") renderUploadTab();
 });
 
 // Admin delete uses DELETE method — small helper

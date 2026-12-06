@@ -592,7 +592,12 @@ def create_app(password: str, demo: bool = True) -> Starlette:
                 pass
         return _reply({"ok": True, "sent_now": sent_now})
 
-    _ALLOWED_EXTENSIONS = {".txt", ".pdf", ".docx"}
+    _ALLOWED_EXTENSIONS = {
+        ".txt", ".pdf", ".docx",
+        # Text-based formats safe to read as plain text
+        ".json", ".csv", ".tsv", ".md", ".html", ".xml",
+        ".yml", ".yaml", ".rst", ".log", ".ini", ".toml",
+    }
 
     async def upload(request):
         if request.headers.get("x-overseer") != "1":
@@ -619,6 +624,8 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         upload_dir.mkdir(parents=True, exist_ok=True)
         dest = upload_dir / filename
         dest.write_bytes(body_bytes)
+        # Invalidate lru_cache so reader picks up the new file content
+        reader._parse.cache_clear()
         text = reader.read_text(dest)
 
         day_rows = _rows("SELECT MAX(day) AS d FROM events WHERE job_id=?", job_id)
@@ -627,8 +634,9 @@ def create_app(password: str, demo: bool = True) -> Starlette:
 
         conn = get_conn()
         with conn:
+            # INSERT OR REPLACE so re-uploading updates the stored text
             conn.execute(
-                "INSERT OR IGNORE INTO events (id, job_id, day, event_type, vendor, payload)"
+                "INSERT OR REPLACE INTO events (id, job_id, day, event_type, vendor, payload)"
                 " VALUES (?, ?, ?, 'document_received', ?, ?)",
                 (event_id, job_id, next_day, vendor,
                  json.dumps({"doc_name": filename, "text": text})))
@@ -644,7 +652,31 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             embed=_llm.embed, demo=demo)
 
         return _reply({"ok": True, "event_id": event_id, "day": next_day,
-                       "facts": facts, "conflicts": conflicts})
+                       "facts": facts, "conflicts": conflicts, "replaced": True})
+
+    def list_uploads(request, body):
+        """List all uploaded documents for a job with their metadata."""
+        job_id = request.path_params["job"]
+        job_rows = _rows("SELECT id FROM jobs WHERE id=?", job_id)
+        if not job_rows:
+            return _error("no such job", 404)
+        rows = _rows(
+            "SELECT vendor, payload, day FROM events"
+            " WHERE job_id=? AND event_type='document_received' ORDER BY day",
+            job_id)
+        uploads = []
+        for r in rows:
+            try:
+                p = json.loads(r["payload"])
+                uploads.append({
+                    "filename": p.get("doc_name", ""),
+                    "vendor":   r["vendor"],
+                    "day":      r["day"],
+                    "size":     len(p.get("text", "")),
+                })
+            except Exception:
+                pass
+        return _reply({"uploads": uploads})
 
     # ── CHAT ─────────────────────────────────────────────────────────────────
 
@@ -743,8 +775,9 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         Route("/api/jobs",           api(jobs),     methods=["GET"]),
         Route("/api/jobs",           api(start),    methods=["POST"]),
         Route("/api/jobs/{job}",     api(job_view), methods=["GET"]),
-        Route("/api/jobs/{job}/stop",   api(stop),  methods=["POST"]),
-        Route("/api/jobs/{job}/upload", upload,     methods=["POST"]),
+        Route("/api/jobs/{job}/stop",    api(stop),         methods=["POST"]),
+        Route("/api/jobs/{job}/upload", upload,            methods=["POST"]),
+        Route("/api/jobs/{job}/uploads", api(list_uploads), methods=["GET"]),
 
         # Approvals
         Route("/api/approvals/{approval}", api(decide), methods=["POST"]),
