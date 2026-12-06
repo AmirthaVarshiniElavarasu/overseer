@@ -614,7 +614,7 @@ function initChatTab() {
     el("div", { class: "chat-bubble" },
       "Hello! I'm Overseer, your procurement AI for Project Helix.\n"
     + "Ask about deadlines, vendor facts, pending approvals,\n"
-    + "or say "send email to [vendor name]" to draft a message.")));
+    + "or say 'send email to [vendor name]' to draft a message.")));
 
   const input   = el("input", { class: "chat-input",
     placeholder: "Ask about the project, or draft a vendor email…",
