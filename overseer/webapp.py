@@ -251,6 +251,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return True
 
     def api(handler, public=False):
+        import asyncio
         async def endpoint(request):
             body = {}
             if request.method == "POST":
@@ -263,7 +264,10 @@ def create_app(password: str, demo: bool = True) -> Starlette:
                     return _error("expected a JSON object", 400)
             if not public and not signed_in(request):
                 return _error("sign in first", 401)
-            return handler(request, body)
+            # Run sync handlers in a thread so the event loop stays alive for
+            # long-running calls (transcription + LLM can take 20-30 s).
+            loop = asyncio.get_event_loop()
+            return await loop.run_in_executor(None, handler, request, body)
         return endpoint
 
     # ── AUTH ──────────────────────────────────────────────────────────────────
@@ -711,7 +715,9 @@ def create_app(password: str, demo: bool = True) -> Starlette:
                 return _error("wrong password", 403)
 
         approval_id = request.path_params["approval"]
-        found = _rows("SELECT job_id FROM approvals WHERE id=?", approval_id)
+        found = _rows(
+            "SELECT job_id, action_type, payload FROM approvals WHERE id=? AND status='pending'",
+            approval_id)
         if not found:
             return _error("this request is not pending", 409)
 
@@ -720,6 +726,43 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return _error("you can only approve jobs you started", 403)
 
         approver_label = f"{name.strip()} (web app, user: {sess['username']})"
+
+        # process_document approvals are handled inline — no outbox entry needed
+        if found[0]["action_type"] == "process_document":
+            status = "approved" if decision == "approve" else "rejected"
+            conn = get_conn()
+            with conn:
+                changed = conn.execute(
+                    "UPDATE approvals SET status=?, resolved_at=? WHERE id=? AND status='pending'",
+                    (status, datetime.now(timezone.utc).isoformat(), approval_id)).rowcount
+            if not changed:
+                conn.close()
+                return _error("this request is not pending", 409)
+            job_id = found[0]["job_id"]
+            with conn:
+                conn.execute(
+                    "INSERT INTO action_log (id, job_id, day, action, detail, created_at)"
+                    " VALUES (?, ?, 0, ?, ?, ?)",
+                    (str(uuid.uuid4()), job_id, status,
+                     f"Document processing {status} by {approver_label}",
+                     datetime.now(timezone.utc).isoformat()))
+            conn.close()
+            if decision == "approve":
+                payload = json.loads(found[0]["payload"])
+                from overseer import llm as _llm
+                if demo:
+                    os.environ.setdefault("OVERSEER_DEMO", "1")
+                facts, conflicts = process_document(
+                    job_id,
+                    {"vendor": payload["vendor"], "doc_name": payload["doc_name"],
+                     "text": payload["text"]},
+                    specialist=lambda p: _llm.call_specialist(p, json_mode=True),
+                    embed=_llm.embed, demo=demo)
+                return _reply({"ok": True, "processed": True,
+                               "facts": facts, "conflicts": conflicts})
+            return _reply({"ok": True, "rejected": True})
+
+        # All other approvals (send_email etc.) go through the outbox
         if not resolve(approval_id, decision == "approve", approver_label):
             return _error("this request is not pending", 409)
 
@@ -739,6 +782,11 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         # Text-based formats safe to read as plain text
         ".json", ".csv", ".tsv", ".md", ".html", ".xml",
         ".yml", ".yaml", ".rst", ".log", ".ini", ".toml",
+    }
+    _ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
+    _IMAGE_MIME = {
+        ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+        ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp",
     }
 
     async def upload(request):
@@ -811,17 +859,38 @@ def create_app(password: str, demo: bool = True) -> Starlette:
                  json.dumps({"doc_name": filename, "text": text})))
         conn.close()
 
-        event = {"vendor": vendor, "doc_name": filename, "text": text}
-        from overseer import llm as _llm
-        if demo:
-            os.environ.setdefault("OVERSEER_DEMO", "1")
-        facts, conflicts = process_document(
-            job_id, event,
-            specialist=lambda p: _llm.call_specialist(p, json_mode=True),
-            embed=_llm.embed, demo=demo)
+        # Rule 3: document processing is an irreversible action (facts are stored in DB).
+        # Create an approval so a manager can review before the AI extracts facts.
+        preview = text[:500].replace("\n", " ") if text else ""
+        approval_payload = json.dumps({
+            "vendor": vendor,
+            "doc_name": filename,
+            "text": text,
+            "review": {
+                "warnings": [
+                    "This document was submitted via the AI Assistant. "
+                    "Approving will let the AI extract and store vendor facts automatically."
+                ]
+            },
+            "payload": {
+                "message": f"Document preview: {preview}…" if len(text) > 500 else f"Document preview: {preview}"
+            },
+        })
+        approval_id = str(uuid.uuid4())
+        conn = get_conn()
+        with conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO approvals"
+                " (id, job_id, action_type, description, payload, status, requested_at)"
+                " VALUES (?, ?, 'process_document', ?, ?, 'pending', ?)",
+                (approval_id, job_id,
+                 f"Process {filename} for vendor {vendor}",
+                 approval_payload,
+                 datetime.now(timezone.utc).isoformat()))
+        conn.close()
 
-        return _reply({"ok": True, "event_id": event_id, "day": next_day,
-                       "facts": facts, "conflicts": conflicts, "replaced": True})
+        return _reply({"ok": True, "pending_approval": True,
+                       "approval_id": approval_id, "event_id": event_id})
 
     def list_uploads(request, body):
         """List all uploaded documents for a job with their metadata."""
@@ -850,8 +919,83 @@ def create_app(password: str, demo: bool = True) -> Starlette:
     # ── CHAT ─────────────────────────────────────────────────────────────────
 
     def chat(request, body):
-        message = body.get("message", "").strip()[:500]
-        job_id  = body.get("job_id", "").strip()
+        message   = body.get("message", "").strip()[:500]
+        job_id    = body.get("job_id", "").strip()
+        image_b64 = body.get("image_b64", "").strip()
+        filename  = body.get("filename", "image.png").strip() or "image.png"
+        audio_b64 = body.get("audio_b64", "").strip()
+        audio_fmt = body.get("audio_fmt", "webm").strip().lstrip(".") or "webm"
+
+        # ── VOICE branch ──────────────────────────────────────────────────────
+        if audio_b64:
+            import base64 as _b64
+            if len(audio_b64) > 20_000_000:
+                return _error("audio too large (max 15 MB)", 400)
+            try:
+                audio_bytes = _b64.b64decode(audio_b64)
+            except Exception:
+                return _error("invalid base64 audio", 400)
+            try:
+                from overseer import llm as _llm
+                transcript = _llm.transcribe_audio(audio_bytes, fmt=audio_fmt)
+            except Exception as exc:
+                return _error(f"Transcription failed: {exc}", 500)
+            if not transcript:
+                return _reply({"reply": "", "transcript": "", "action": "no_speech"})
+            # Treat the transcript as a chat message
+            body = dict(body, message=transcript, audio_b64="")
+            message = transcript
+            # Fall through to text/image handling below, but first return the
+            # transcript so the frontend can display it as the user bubble.
+            # We handle it inline: build the AI reply here.
+            ctx   = _chat_context(job_id)
+            quick = _smart_reply(transcript, ctx)
+            if quick:
+                return _reply({"reply": quick, "transcript": transcript, "action": "none"})
+            prompt = (
+                "You are Overseer, a procurement AI for Project Helix (500-bed hospital, Pune). "
+                "Answer in 2-4 sentences using plain language. Base your answer only on the data provided.\n\n"
+                f"Data: {json.dumps(ctx, default=str)[:2500]}\n\nQuestion: {transcript}\nAnswer:"
+            )
+            from overseer import llm as _llm
+            try:
+                reply = _llm.call_planner(prompt).strip() or (
+                    "I found no specific information for that query.")
+            except Exception as exc:
+                reply = f"AI model unavailable ({exc})."
+            return _reply({"reply": reply, "transcript": transcript, "action": "none"})
+
+        # ── IMAGE branch ──────────────────────────────────────────────────────
+        if image_b64:
+            import base64 as _b64
+            if len(image_b64) > 14_000_000:
+                return _error("image too large (max 10 MB)", 400)
+            ext = Path(filename).suffix.lower()
+            if ext not in _ALLOWED_IMAGE_EXTENSIONS:
+                return _error(f"unsupported image type: {ext or '(none)'}", 400)
+            try:
+                image_bytes = _b64.b64decode(image_b64)
+            except Exception:
+                return _error("invalid base64 data", 400)
+            mime = _IMAGE_MIME.get(ext, "image/png")
+            prompt = (
+                "You are analyzing a document image for a procurement project.\n"
+                + (f"User question: {message}\n" if message else "")
+                + "Extract and describe: any visible text, vendor names, prices, dates, "
+                "quantities, specifications, or key information. Be concise and factual."
+            )
+            try:
+                from overseer import llm as _llm
+                description = _llm.call_vision(image_bytes, prompt=prompt, mime_type=mime)
+                reply = f"Image analysis of '{filename}':\n\n{description}"
+            except Exception as exc:
+                reply = (
+                    f"Could not analyze image — vision model unavailable ({exc}). "
+                    "Try saving the image as a PDF or text file and uploading it in the Upload tab."
+                )
+            return _reply({"reply": reply, "action": "none"})
+
+        # ── TEXT branch ───────────────────────────────────────────────────────
         if not message:
             return _error("message required", 400)
         if _EMAIL_RE.search(message):
@@ -970,7 +1114,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         # Approvals
         Route("/api/approvals/{approval}", api(decide), methods=["POST"]),
 
-        # Chat
+        # Chat  (image_b64 in body → vision branch; message only → text branch)
         Route("/api/chat",       api(chat),            methods=["POST"]),
         Route("/api/chat/email", api(send_chat_email), methods=["POST"]),
     ]

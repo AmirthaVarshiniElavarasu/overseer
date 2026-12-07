@@ -14,3 +14,7 @@ uvicorn
 httpx
 bcrypt
 filelock
+python-multipart
+faster-whisper
+imageio-ffmpeg
+av>=12.0,<13
