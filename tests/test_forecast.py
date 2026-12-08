@@ -75,7 +75,7 @@ def test_document_date_ignores_delivery_dates():
 
 
 def run(temp_state, job="job-p6"):
-    create_job(job, seed=42)
+    create_job(job, seed=42, load_scenario=True)
     run_job(job, fake_planner, fake_specialist, fake_embed, Mailbox(temp_state / "m.db"))
     return job
 

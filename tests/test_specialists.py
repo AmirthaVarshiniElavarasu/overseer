@@ -31,6 +31,17 @@ def test_python_picks_the_reader(name, reader):
     assert reader_for(name) == reader
 
 
+@pytest.mark.parametrize("name,text,reader", [
+    ("vendor_offer.pdf", "Quotation No. 7. Total price: INR 5,000. Validity 30 days.", "quote_reader"),
+    ("scan_001.docx", "Warranty period is 24 months. Storage limit applies.", "schedule_checker"),
+    ("notes.txt", "Technical submittal for the panel. Datasheet attached.", "spec_checker"),
+    ("random.txt", "Hello, shipment delayed.", "email_reader"),
+    ("quote_x.txt", "Warranty period is 24 months.", "quote_reader"),  # file-name prefix wins
+])
+def test_reader_falls_back_to_content_when_name_is_unknown(name, text, reader):
+    assert reader_for(name, text) == reader
+
+
 @pytest.mark.parametrize("name,field,quote,value", [
     ("quote_x.pdf", "delivery_date", "Delivery date: 1 June 2027", "2027-06-01"),
     ("quote_x.pdf", "total_price_inr", "Total, excluding tax: INR 17,688,000", "17688000"),

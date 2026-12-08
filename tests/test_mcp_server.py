@@ -23,7 +23,7 @@ KEYS = {"answer", "status", "confidence", "needs_human", "sources", "next_action
 @pytest.fixture
 def job(temp_state, monkeypatch):
     monkeypatch.setenv("OVERSEER_MAILBOX", str(temp_state / "m.db"))
-    create_job("job-m", seed=42)
+    create_job("job-m", seed=42, load_scenario=True)
     run_job("job-m", fake_planner, fake_specialist, fake_embed, Mailbox(temp_state / "m.db"))
     return "job-m"
 

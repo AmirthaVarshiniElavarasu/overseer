@@ -40,7 +40,7 @@ def test_joint_risk_with_no_dates_is_not_priced():
 
 
 def run(temp_state, job="job-p8"):
-    create_job(job, seed=42)
+    create_job(job, seed=42, load_scenario=True)
     run_job(job, fake_planner, fake_specialist, fake_embed, Mailbox(temp_state / "m.db"))
     return job
 

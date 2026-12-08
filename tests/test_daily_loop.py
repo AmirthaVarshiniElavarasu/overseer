@@ -46,7 +46,7 @@ def snapshot(mailbox_path):
 
 
 def run(temp_state, planner=fake_planner):
-    create_job(JOB_ID, seed=42)
+    create_job(JOB_ID, seed=42, load_scenario=True)
     run_job(JOB_ID, planner, fake_specialist, fake_embed, Mailbox(temp_state / "mail.db"))
 
 

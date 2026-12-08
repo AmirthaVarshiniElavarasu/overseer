@@ -71,7 +71,6 @@ function applyRole(role) {
   if ($("admin-section-hdr")) $("admin-section-hdr").hidden = !isAdmin;
   if ($("admin-divider"))     $("admin-divider").hidden     = !isAdmin;
   if ($("nav-approvals"))     $("nav-approvals").hidden     = !canApprove;
-  if ($("nav-upload"))        $("nav-upload").hidden        = isJunior;
   if ($("new-project-btn"))   $("new-project-btn").hidden   = !canEdit;
   if ($("project-actions"))   $("project-actions").hidden   = true;    // shown after selection
 
@@ -1065,14 +1064,327 @@ function initChatTab() {
     el("div", { class: "chat-bubble" },
       "Hello! I'm Overseer, your procurement AI for Project Helix.\n"
     + "Ask about deadlines, vendor facts, pending approvals,\n"
-    + "or say 'send email to [vendor name]' to draft a message.")));
+    + "or say 'send email to [vendor name]' to draft a message.\n"
+    + "You can also speak your question or attach an image.")));
 
   const input   = el("input", { class: "chat-input",
     placeholder: "Ask about the project, or draft a vendor email…",
     autocomplete: "off" });
-  const sendBtn = el("button", { class: "btn primary" }, "Send");
+  const sendBtn = el("button", { class: "btn primary chat-send-btn" }, "Send");
 
+  // ── IMAGE INPUT ──────────────────────────────────────────────────────────
+  let pendingImageFile = null;
+
+  const imageFileIn = el("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp",
+    style: "display:none" });
+  const imgPreview = el("div", { class: "chat-img-preview", hidden: true });
+
+  function clearImage() {
+    pendingImageFile = null;
+    imgPreview.hidden = true;
+    imgPreview.replaceChildren();
+    imageFileIn.value = "";
+  }
+
+  imageFileIn.addEventListener("change", () => {
+    const f = imageFileIn.files[0];
+    if (!f) return;
+    pendingImageFile = f;
+    const url = URL.createObjectURL(f);
+    const removeBtn = el("button", { class: "chat-img-remove", title: "Remove image" }, "×");
+    removeBtn.addEventListener("click", () => { URL.revokeObjectURL(url); clearImage(); });
+    imgPreview.replaceChildren(
+      el("img", { src: url, class: "chat-img-thumb", alt: f.name }),
+      el("span", { class: "chat-img-name dim small" }, f.name),
+      removeBtn);
+    imgPreview.hidden = false;
+  });
+
+  const imgBtn = el("button", {
+    class: "chat-toolbar-btn",
+    title: "Attach image — vision model will analyze it",
+    type: "button",
+  });
+  imgBtn.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <rect x="3" y="3" width="18" height="18" rx="3" stroke="currentColor" stroke-width="1.6"/>
+    <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor"/>
+    <path d="M3 16l4-4 3 3 3-3 5 5" stroke="currentColor" stroke-width="1.6"
+      stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>`;
+  imgBtn.addEventListener("click", () => imageFileIn.click());
+
+  async function sendImage() {
+    if (!pendingImageFile) return;
+    if (!job) { toast("Select a job first.", "warn"); return; }
+    const userText = input.value.trim();
+    const url = imgPreview.querySelector("img")?.src;
+    // Show user message with thumbnail + optional text
+    const userBubble = el("div", { class: "chat-bubble chat-bubble-img" });
+    if (url) userBubble.append(el("img", { src: url, class: "chat-bubble-thumb", alt: pendingImageFile.name }));
+    if (userText) userBubble.append(el("span", {}, "\n" + userText));
+    else userBubble.append(el("span", { class: "dim small" }, pendingImageFile.name));
+    msgList.append(el("div", { class: "chat-msg user" }, userBubble));
+
+    const thinking = el("div", { class: "chat-msg assistant" },
+      el("div", { class: "chat-bubble chat-thinking" }, "Analyzing image…"));
+    msgList.append(thinking);
+    msgList.scrollTop = msgList.scrollHeight;
+    sendBtn.disabled = imgBtn.disabled = input.disabled = true;
+
+    // Read image as base64 and send as JSON (consistent with every other API call)
+    const fileRef = pendingImageFile;
+    input.value = "";
+    clearImage();
+
+    let b64data;
+    try {
+      b64data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload  = () => resolve(reader.result.split(",")[1]); // strip "data:...;base64,"
+        reader.onerror = () => reject(new Error("Could not read image file"));
+        reader.readAsDataURL(fileRef);
+      });
+    } catch (err) {
+      thinking.remove();
+      msgList.append(el("div", { class: "chat-msg assistant" },
+        el("div", { class: "chat-bubble chat-err-bubble" }, "Error: " + err.message)));
+      sendBtn.disabled = imgBtn.disabled = input.disabled = false;
+      return;
+    }
+
+    try {
+      const res = await call("/api/chat", {
+        image_b64: b64data,
+        filename:  fileRef.name,
+        job_id:    job  || "",
+        message:   userText,
+      });
+      thinking.remove();
+      const b = el("div", { class: "chat-bubble" });
+      b.textContent = res.reply || "(no response)";
+      msgList.append(el("div", { class: "chat-msg assistant" }, b));
+    } catch (err) {
+      thinking.remove();
+      msgList.append(el("div", { class: "chat-msg assistant" },
+        el("div", { class: "chat-bubble chat-err-bubble" }, "Error: " + err.message)));
+    } finally {
+      sendBtn.disabled = imgBtn.disabled = input.disabled = false;
+      msgList.scrollTop = msgList.scrollHeight;
+      input.focus();
+    }
+  }
+
+  // ── VOICE INPUT (local whisper via backend — fully offline) ─────────────
+  let mediaRecorder = null, audioChunks = [], voiceRecording = false;
+
+  const micBtn = el("button", {
+    class: "chat-toolbar-btn",
+    title: "Hold to record — click once to start, again to stop and transcribe",
+    type: "button",
+  });
+  micBtn.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <rect x="9" y="2" width="6" height="12" rx="3" stroke="currentColor" stroke-width="1.6"/>
+    <path d="M5 10a7 7 0 0014 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+    <line x1="12" y1="20" x2="12" y2="17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+    <line x1="9"  y1="22" x2="15" y2="22" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+  </svg>`;
+
+  function setMicRecording(on) {
+    voiceRecording = on;
+    micBtn.classList.toggle("chat-toolbar-btn--recording", on);
+    micBtn.title = on ? "Recording… click to stop and send" : "Click to record voice — transcribed locally (no internet needed)";
+    input.placeholder = on ? "Recording…  click mic to stop" : "Ask about the project, or draft a vendor email…";
+  }
+
+  async function startRecording() {
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      const msg = err.name === "NotAllowedError"
+        ? "Microphone access denied. Click the lock icon in the address bar and allow microphone, then try again."
+        : "Cannot access microphone: " + err.message;
+      toast(msg, "warn"); return;
+    }
+    audioChunks = [];
+    const mimeType = ["audio/webm;codecs=opus","audio/webm","audio/ogg","audio/mp4"]
+      .find((m) => MediaRecorder.isTypeSupported(m)) || "";
+    mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
+    mediaRecorder.addEventListener("dataavailable", (e) => {
+      if (e.data && e.data.size > 0) audioChunks.push(e.data);
+    });
+    mediaRecorder.addEventListener("stop", async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      setMicRecording(false);
+      if (!audioChunks.length) return;
+
+      const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+      const ext  = (mediaRecorder.mimeType || "audio/webm").split("/")[1].split(";")[0] || "webm";
+
+      // Show thinking indicator
+      const thinking = el("div", { class: "chat-msg assistant" },
+        el("div", { class: "chat-bubble chat-thinking" }, "Transcribing audio…"));
+      msgList.append(thinking);
+      msgList.scrollTop = msgList.scrollHeight;
+      sendBtn.disabled = micBtn.disabled = input.disabled = true;
+
+      // Encode blob to base64 using FileReader (safe for any size)
+      const b64 = await new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload  = () => resolve(fr.result.split(",")[1]);
+        fr.onerror = () => reject(new Error("Could not read audio blob"));
+        fr.readAsDataURL(blob);
+      });
+
+      try {
+        const res = await call("/api/chat", {
+          audio_b64: b64, audio_fmt: ext, job_id: job || "", message: "",
+        });
+        thinking.remove();
+
+        if (res.action === "no_speech") {
+          toast("No speech detected — try again.", "warn");
+        } else {
+          // Show transcript as the user's message
+          if (res.transcript) {
+            msgList.append(el("div", { class: "chat-msg user" },
+              el("div", { class: "chat-bubble" },
+                el("span", { class: "voice-transcript-label" }, "Voice: "),
+                res.transcript)));
+          }
+          if (res.reply) {
+            if (res.action === "email_draft" && res.draft) {
+              msgList.append(el("div", { class: "chat-msg assistant" },
+                chatDraftCard(res.draft, msgList)));
+            } else {
+              const b = el("div", { class: "chat-bubble" });
+              b.textContent = res.reply;
+              msgList.append(el("div", { class: "chat-msg assistant" }, b));
+            }
+          }
+        }
+      } catch (err) {
+        thinking.remove();
+        const errText = err.message || String(err);
+        console.error("Voice pipeline error:", errText);
+        msgList.append(el("div", { class: "chat-msg assistant" },
+          el("div", { class: "chat-bubble chat-err-bubble" },
+            "Voice error: " + errText)));
+      } finally {
+        sendBtn.disabled = micBtn.disabled = input.disabled = false;
+        msgList.scrollTop = msgList.scrollHeight;
+        input.focus();
+      }
+    });
+
+    mediaRecorder.start();
+    setMicRecording(true);
+  }
+
+  function stopRecording() {
+    if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+  }
+
+  micBtn.addEventListener("click", () => {
+    if (voiceRecording) stopRecording();
+    else startRecording();
+  });
+
+  // ── DOCUMENT ATTACHMENT ──────────────────────────────────────────────────
+  let pendingDocFile = null;
+
+  const docFileIn = el("input", { type: "file", accept: _ACCEPT_TYPES, style: "display:none" });
+  const docPreview = el("div", { class: "chat-img-preview", hidden: true });
+
+  function clearDoc() {
+    pendingDocFile = null;
+    docPreview.hidden = true;
+    docPreview.replaceChildren();
+    docFileIn.value = "";
+  }
+
+  docFileIn.addEventListener("change", () => {
+    const f = docFileIn.files[0];
+    if (!f) return;
+    pendingDocFile = f;
+    const vendorSel = el("select", { class: "sidebar-select" },
+      ...VENDORS.map((v) => el("option", { value: v }, v)));
+    const removeBtn = el("button", { class: "chat-img-remove", title: "Remove" }, "×");
+    removeBtn.addEventListener("click", clearDoc);
+    docPreview.replaceChildren(
+      el("span", { class: "chat-img-name dim small" }, "📄 " + f.name + " → "),
+      vendorSel,
+      removeBtn);
+    docPreview.hidden = false;
+    docPreview._getVendor = () => vendorSel.value;
+  });
+
+  const docBtn = el("button", {
+    class: "chat-toolbar-btn",
+    title: "Attach a vendor document — the AI will request manager approval before processing",
+    type: "button",
+  });
+  docBtn.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"
+      stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>`;
+  docBtn.addEventListener("click", () => docFileIn.click());
+
+  async function sendDoc() {
+    if (!pendingDocFile) return;
+    if (!job) { toast("Select a job first.", "warn"); return; }
+    const vendor = docPreview._getVendor ? docPreview._getVendor() : VENDORS[0];
+    const fileRef = pendingDocFile;
+    clearDoc();
+
+    msgList.append(el("div", { class: "chat-msg user" },
+      el("div", { class: "chat-bubble" },
+        "📄 Submit for processing: " + fileRef.name + " (vendor: " + vendor + ")")));
+    const thinking = el("div", { class: "chat-msg assistant" },
+      el("div", { class: "chat-bubble chat-thinking" }, "Sending to approval queue…"));
+    msgList.append(thinking);
+    msgList.scrollTop = msgList.scrollHeight;
+    sendBtn.disabled = docBtn.disabled = input.disabled = true;
+
+    try {
+      const bytes = await fileRef.arrayBuffer();
+      const resp = await fetch("/api/jobs/" + encodeURIComponent(job) + "/upload", {
+        method: "POST",
+        headers: {
+          "X-Overseer": "1",
+          "X-Upload-Vendor": vendor,
+          "X-Upload-Filename": fileRef.name,
+          "Content-Type": fileRef.type || "application/octet-stream",
+        },
+        body: bytes,
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Upload failed");
+      thinking.remove();
+      const reply = data.pending_approval
+        ? "Document ‘" + fileRef.name + "’ has been submitted for manager approval. "
+          + "Check the Approvals tab — once approved, the AI will extract all vendor facts automatically."
+        : "Document processed. " + (data.facts || []).length + " fact(s) extracted.";
+      msgList.append(el("div", { class: "chat-msg assistant" },
+        el("div", { class: "chat-bubble" }, reply)));
+      toast(data.pending_approval ? "Submitted for approval." : "Document processed.", "ok");
+      lastView = ""; refresh();
+    } catch (err) {
+      thinking.remove();
+      msgList.append(el("div", { class: "chat-msg assistant" },
+        el("div", { class: "chat-bubble chat-err-bubble" }, "Error: " + err.message)));
+    } finally {
+      sendBtn.disabled = docBtn.disabled = input.disabled = false;
+      msgList.scrollTop = msgList.scrollHeight;
+      input.focus();
+    }
+  }
+
+  // ── TEXT SEND ────────────────────────────────────────────────────────────
   async function send() {
+    // If a document or image is queued, send it instead
+    if (pendingDocFile)   { await sendDoc(); return; }
+    if (pendingImageFile) { await sendImage(); return; }
     const text = input.value.trim();
     if (!text) return;
     if (!job) { toast("Select a job first.", "warn"); return; }
@@ -1107,7 +1419,9 @@ function initChatTab() {
   }
 
   sendBtn.addEventListener("click", send);
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  });
 
   const chips = ["What are the upcoming deadlines?", "Show vendor facts",
                  "What's pending approval?", "What's the project status?"];
@@ -1115,12 +1429,25 @@ function initChatTab() {
   $("chat").replaceChildren(
     el("h2", { class: "section" }, "AI Assistant"),
     el("p", { class: "dim small" },
-      "Ask about project status, deadlines, vendors, or draft a vendor email. Answers come from project data only."),
+      "Ask about project status, deadlines, vendors, or draft a vendor email. "
+      + "Use the mic for voice, the image icon to analyze a document image, "
+      + "or the paperclip to submit a vendor document for AI processing (requires manager approval)."),
     el("div", { class: "chat-chips" },
       ...chips.map((c) => el("button", { class: "chip",
         onclick: () => { input.value = c; send(); } }, c))),
-    el("div", { class: "chat-container" }, msgList,
-      el("div", { class: "chat-form" }, input, sendBtn)));
+    el("div", { class: "chat-container" },
+      msgList,
+      el("div", { class: "chat-form" },
+        imgPreview,
+        docPreview,
+        el("div", { class: "chat-input-row" },
+          micBtn,
+          imgBtn,
+          docBtn,
+          imageFileIn,
+          docFileIn,
+          input,
+          sendBtn))));
 }
 
 // ── NOTIFICATION ROW ─────────────────────────────────────────────────────────
@@ -1276,7 +1603,7 @@ const _ACCEPT_TYPES = ".txt,.pdf,.docx,.json,.csv,.tsv,.md,.html,.xml,.yml,.yaml
 async function _doUpload(vendorCode, file, resultBox, btn, btnLabel) {
   if (!job) { toast("Select a job first.", "warn"); return; }
   btn.disabled = true;
-  btn.textContent = "Processing…";
+  btn.textContent = "Sending for approval…";
   resultBox.replaceChildren();
   try {
     const bytes = await file.arrayBuffer();
@@ -1305,84 +1632,20 @@ async function _doUpload(vendorCode, file, resultBox, btn, btnLabel) {
           ...conflicts.map((c) =>
             el("div", {}, c.vendor + " " + c.field + ": " + c.old.value + " → superseded")))
       : null;
-    resultBox.replaceChildren(
-      el("p", { class: "dim small" }, file.name + replaced),
-      conflictsHtml || el("span", {}),
-      factsHtml);
-    toast((data.facts || []).length + " fact(s) extracted" + replaced + ".", "ok");
+    if (data.pending_approval) {
+      resultBox.replaceChildren(
+        el("p", { class: "dim small" }, "✓ " + file.name + " sent for manager approval."));
+      toast("Document submitted for manager approval.", "ok");
+    } else {
+      resultBox.replaceChildren(
+        el("p", { class: "dim small" }, file.name + replaced),
+        conflictsHtml || el("span", {}),
+        factsHtml);
+      toast((data.facts || []).length + " fact(s) extracted" + replaced + ".", "ok");
+    }
     lastView = ""; refresh();
-    renderUploadTab();   // refresh existing files list
   } catch (err) { toast(err.message, "err"); }
   finally { btn.disabled = false; btn.textContent = btnLabel; }
-}
-
-async function renderUploadTab() {
-  if (!job) return;
-  const existingBox = $("upload-existing");
-  if (!existingBox) return;
-  existingBox.replaceChildren(el("p", { class: "dim small" }, "Loading…"));
-  try {
-    const data = await call("/api/jobs/" + encodeURIComponent(job) + "/uploads");
-    const uploads = data.uploads || [];
-    if (!uploads.length) {
-      existingBox.replaceChildren(el("p", { class: "dim small" }, "No documents uploaded yet."));
-      return;
-    }
-    const rows = uploads.map((u) => {
-      const replBtn = el("button", { class: "btn ghost xs" }, "Replace");
-      const fileIn  = el("input", { type: "file", accept: _ACCEPT_TYPES, style: "display:none" });
-      const result  = el("span", { class: "dim small" });
-      replBtn.addEventListener("click", () => fileIn.click());
-      fileIn.addEventListener("change", async () => {
-        const f = fileIn.files[0];
-        if (!f) return;
-        await _doUpload(u.vendor, f, result, replBtn, "Replace");
-      });
-      return el("div", { class: "existing-upload-row" },
-        el("span", { class: "eu-name" }, u.filename),
-        el("span", { class: "eu-vendor dim small" }, u.vendor),
-        el("span", { class: "eu-size dim small" }, (u.size / 1000).toFixed(1) + " k chars"),
-        replBtn,
-        fileIn,
-        result);
-    });
-    existingBox.replaceChildren(
-      el("h3", { class: "sub-section" }, "Uploaded documents"),
-      ...rows);
-  } catch (_) {
-    existingBox.replaceChildren(el("p", { class: "dim small" }, "Could not load document list."));
-  }
-}
-
-function buildUploadPanel() {
-  const vendorSel = el("select", { class: "sidebar-select" },
-    ...VENDORS.map((v) => { const o = el("option", {}, v); o.value = v; return o; }));
-  const fileIn = el("input", { type: "file", accept: _ACCEPT_TYPES,
-                               class: "upload-file-input" });
-  const btn = el("button", { class: "btn primary sm" }, "Upload & process");
-  const resultBox = el("div", { class: "upload-result" });
-
-  btn.addEventListener("click", async () => {
-    const file = fileIn.files[0];
-    if (!file) { toast("Choose a file first.", "warn"); return; }
-    await _doUpload(vendorSel.value, file, resultBox, btn, "Upload & process");
-  });
-
-  return el("div", { class: "upload-panel" },
-    el("h2", { class: "section" }, "Upload document"),
-    el("p", { class: "dim small" },
-      "Upload any text-based file (PDF, DOCX, TXT, JSON, CSV, MD, HTML, XML, YAML…). " +
-      "Re-uploading a file with the same name replaces it and re-extracts all facts."),
-    el("label", { class: "upload-row" }, el("span", {}, "Vendor"), vendorSel),
-    el("label", { class: "upload-row" }, el("span", {}, "File"), fileIn),
-    btn,
-    resultBox,
-    el("div", { id: "upload-existing", class: "upload-existing" }));
-}
-
-function initUploadTab() {
-  $("upload").replaceChildren(buildUploadPanel());
-  renderUploadTab();
 }
 
 // ── RENDER ────────────────────────────────────────────────────────────────────
@@ -1538,7 +1801,6 @@ $("tabs").addEventListener("click", (e) => {
   }
   // Render on-demand tabs
   if (btn.dataset.tab === "admin")    renderAdminTab();
-  if (btn.dataset.tab === "upload")   renderUploadTab();
   if (btn.dataset.tab === "projects") renderProjectsTab();
 });
 

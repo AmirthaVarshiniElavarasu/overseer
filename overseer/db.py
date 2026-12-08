@@ -134,6 +134,23 @@ def init_db():
             added_at TEXT,
             PRIMARY KEY (project_id, user_id)
         );
+
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            username TEXT UNIQUE NOT NULL,
+            role TEXT NOT NULL CHECK(role IN ('admin','manager','junior')),
+            reports_to TEXT REFERENCES users(id),
+            password_hash TEXT NOT NULL,
+            setup_token TEXT,
+            setup_token_expires TEXT,
+            setup_token_attempts INTEGER DEFAULT 0,
+            created_at TEXT,
+            created_by TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username
+            ON users(username);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_setup_token
+            ON users(setup_token) WHERE setup_token IS NOT NULL;
     """)
     # Migrate jobs table to include project_id if the column is missing
     cols = [r[1] for r in conn.execute("PRAGMA table_info(jobs)").fetchall()]

@@ -12,7 +12,7 @@ from tests.fakes import fake_embed, fake_planner, fake_specialist
 
 
 def run(temp_state, job="job-i"):
-    daily_loop.create_job(job, seed=42)
+    daily_loop.create_job(job, seed=42, load_scenario=True)
     daily_loop.run_job(job, fake_planner, fake_specialist, fake_embed,
                        Mailbox(temp_state / "m.db"))
     return job
