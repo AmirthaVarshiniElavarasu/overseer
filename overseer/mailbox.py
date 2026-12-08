@@ -24,6 +24,7 @@ class Mailbox:
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS delivered (key TEXT, recipient TEXT, payload TEXT)"
             )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_delivered_key ON delivered(key)")
 
     def _conn(self):
         return sqlite3.connect(self.path)

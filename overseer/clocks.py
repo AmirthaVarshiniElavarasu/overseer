@@ -146,7 +146,7 @@ def live_warnings(approval: dict) -> list:
             and recipient_for(c["vendor"]) == recipient]
 
 
-def extension_request(vendor: str, clocks: list, energization: date):
+def extension_request(vendor: str, clocks: list, energization: date, today: date | None = None):
     """The storage extension notice, written by Python. None if not needed."""
     by_name = {c["name"]: c for c in clocks}
     notice, limit = by_name.get("extension_notice"), by_name.get("storage_limit")
@@ -158,6 +158,9 @@ def extension_request(vendor: str, clocks: list, energization: date):
             f"We request a storage extension. Energization is now {when}, after the "
             f"storage limit of {limit['due_date']} under {limit['source_doc']}. "
             "Please confirm the extension in writing.")},
-        "review": {"warnings": [f"Must reach {vendor} by {notice['due_date']}"]},
+        "review": {"warnings": [
+            f"The notice date {notice['due_date']} has passed. Send it now and ask {vendor} to accept it late"
+            if today and date.fromisoformat(notice["due_date"]) < today
+            else f"Must reach {vendor} by {notice['due_date']}"]},
         "ref": f"storage-extension:{energization.isoformat()}",
     }

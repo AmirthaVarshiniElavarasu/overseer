@@ -11,9 +11,11 @@ from pathlib import Path
 import ollama
 
 DEMO_MODE = os.getenv("OVERSEER_DEMO", "0") == "1"
-CACHE_FILE = Path(os.getenv("OVERSEER_DEMO_CACHE",
-                            str(Path(__file__).parent.parent / "demo_cache" / "cache.json")))
-EMBED_CACHE_FILE = CACHE_FILE.with_name("embeddings.json")
+# The saved replies were made with seed 42; another seed gets its own, initially empty, cache.
+_SEED = int(os.getenv("OVERSEER_SEED", "42"))
+CACHE_FILE = Path(os.getenv("OVERSEER_DEMO_CACHE", str(
+    Path(__file__).parent.parent / "demo_cache" / ("cache.json" if _SEED == 42 else f"cache-seed{_SEED}.json"))))
+EMBED_CACHE_FILE = CACHE_FILE.with_name("embeddings.json")      # embeddings do not depend on the seed
 TIMEOUT = float(os.getenv("OVERSEER_LLM_TIMEOUT", "300"))   # seconds; a hung server must not hang a job
 
 
@@ -28,7 +30,7 @@ PLANNER_MODEL = "qwen2.5:14b"
 SPECIALIST_MODEL = "gemma4:e4b"
 EMBED_MODEL = "nomic-embed-text"
 # Rule 10: fixed seed and zero temperature for repeatable output
-OPTIONS = {"seed": int(os.getenv("OVERSEER_SEED", "42")), "temperature": 0,
+OPTIONS = {"seed": _SEED, "temperature": 0,
            "num_ctx": 8192}  # large enough that documents are not cut off
 
 

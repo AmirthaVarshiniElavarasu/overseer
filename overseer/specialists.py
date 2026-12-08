@@ -105,15 +105,22 @@ def _parse_date(quote: str):
         lambda y, mo, d: date(int(y), int(mo), int(d)))
     if parsed:
         return parsed
-    parsed = _try_one(
-        _DATE_DOT.findall(quote),
-        lambda d, mo, y: date(int(y), int(mo), int(d)))
+    parsed = _try_one(_DATE_DOT.findall(quote), _day_month)
     if parsed:
         return parsed
-    # EU slash DD/MM/YYYY — last to avoid US ambiguity
-    return _try_one(
-        _DATE_SLASH.findall(quote),
-        lambda d, mo, y: date(int(y), int(mo), int(d)))
+    return _try_one(_DATE_SLASH.findall(quote), _day_month)
+
+
+def _day_month(a: str, b: str, year: str) -> date:
+    """06/01/2027 could be 6 January or 1 June: refuse it rather than guess."""
+    a, b, year = int(a), int(b), int(year)
+    if a > 12:
+        return date(year, b, a)            # only day/month fits
+    if b > 12:
+        return date(year, a, b)            # only month/day fits
+    if a == b:
+        return date(year, a, a)
+    raise ValueError("ambiguous day and month")
 
 
 def _has_date_pattern(quote: str) -> bool:

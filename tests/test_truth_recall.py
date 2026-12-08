@@ -197,3 +197,33 @@ def test_flagging_gives_the_same_answer_however_late_it_runs():
     _approval_at("late", "TEST-VENDOR-A", "2026-08-01T00:00:00")   # created before the replay
     flag_stale_approvals("j1", "TEST-VENDOR-A", new)
     assert _warnings() == first
+
+
+def test_a_kill_between_insert_and_check_cannot_reverse_a_supersede():
+    """Issue 13: the replayed older fact must not supersede the newer one on resume."""
+    from overseer.specialists import save_facts
+
+    class Collection:
+        def upsert(self, **kwargs):
+            pass
+
+    old = {"vendor": "TEST-VENDOR-E", "doc_name": "quote.txt", "field": "delivery_date",
+           "value": "2027-04-01", "source_text": "Delivery date: 1 April 2027."}
+    new = {**old, "doc_name": "email.txt", "value": "unconfirmed",
+           "source_text": "Delivery is now unconfirmed."}
+    embed = lambda text: [0.0] * 4
+    save_facts("tr-kill", {}, [old], Collection(), embed)
+    # The kill: the new fact's row exists, its conflict check never ran.
+    key = ["tr-kill", new["doc_name"], new["field"], new["value"], new["source_text"]]
+    new_id = hashlib.sha256(json.dumps(key).encode()).hexdigest()
+    conn = get_conn()
+    with conn:
+        conn.execute("INSERT INTO facts (id, job_id, vendor, doc_name, field, value, source_text, created_at)"
+                     " VALUES (?, 'tr-kill', ?, ?, ?, ?, ?, '2026-12-08')",
+                     (new_id, new["vendor"], new["doc_name"], new["field"], new["value"], new["source_text"]))
+    conn.close()
+    save_facts("tr-kill", {}, [old, new], Collection(), embed)    # the resumed run replays both
+    conn = get_conn()
+    live = conn.execute("SELECT value FROM facts WHERE job_id='tr-kill' AND superseded_by IS NULL").fetchall()
+    conn.close()
+    assert [r["value"] for r in live] == ["unconfirmed"]

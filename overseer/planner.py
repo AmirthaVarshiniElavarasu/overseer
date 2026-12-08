@@ -4,6 +4,7 @@ overseer/planner.py — the planner reads and proposes; Python checks (Rules 1, 
 import json
 import os
 import re
+from datetime import date
 from pathlib import Path
 
 _VENDORS_FILE = Path(os.getenv("OVERSEER_VENDORS", str(Path(__file__).parent.parent / "data" / "vendors.json")))
@@ -79,7 +80,8 @@ def injection_warnings(events: list) -> list:
             if re.search(pattern, _flat(e["text"]), re.I)]
 
 
-def build_prompt(day: int, events: list, instruction: str = None, project: dict = None) -> str:
+def build_prompt(day: int, events: list, instruction: str = None, project: dict = None,
+                 energization: date = date(2027, 6, 1)) -> str:
     """
     The daily planner prompt. With no instruction and no project it is exactly the
     demo prompt, so cached demo replies (keyed by prompt hash) still match.
@@ -89,7 +91,7 @@ def build_prompt(day: int, events: list, instruction: str = None, project: dict 
         f'{e["text"].replace("</event", "< /event")}\n</event>'
         for e in events)
     intro = ("You are the procurement planner for Project Helix, a 500-bed\n"
-             "tertiary care hospital in Pune that must be commissioned on 1 June 2027.")
+             f"tertiary care hospital in Pune that must be commissioned on {energization.day} {energization:%B %Y}.")
     if project:
         intro = (f"You are the procurement planner for the project \"{project['name']}\""
                  + (f": {project['description']}." if project.get("description") else "."))

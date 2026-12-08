@@ -18,7 +18,7 @@ from filelock import FileLock, Timeout
 from overseer import reader
 from overseer.approvals import propose, withdraw
 from overseer.clocks import (compute_clocks, current_energization, extension_request,
-                             refresh_clocks)
+                             refresh_clocks, sim_date)
 from overseer.db import DB_PATH, get_conn
 from overseer.forecast import vendor_forecasts
 from overseer.outbox import dispatch_pending
@@ -178,9 +178,9 @@ def _watch_clocks(job_id: str, day: int) -> list:
             log.append(("clock", f"{key[0]} {key[1]}: {due} ({status})"))
     for vendor in sorted({c["vendor"] for c in clocks}):
         request = extension_request(
-            vendor, [c for c in clocks if c["vendor"] == vendor], energization)
+            vendor, [c for c in clocks if c["vendor"] == vendor], energization, sim_date(day))
         old = extension_request(
-            vendor, [c for c in previous if c["vendor"] == vendor], earlier)
+            vendor, [c for c in previous if c["vendor"] == vendor], earlier, sim_date(max(day - 1, 1)))
         ref, old_ref = (r["ref"] if r else None for r in (request, old))
         # an older request quotes a date that is no longer true
         withdraw(job_id, "send_notice", recipient_for(vendor), "storage-extension:", ref)
@@ -213,7 +213,8 @@ def _run_day(job_id: str, day: int, planner, specialist, embed, collections):
             raw = _query("SELECT result FROM plan_steps WHERE id=?", step_id)[0]["result"]
             if raw is None:
                 raw = planner(build_prompt(day, events, instruction=job_instruction(job_id),
-                                           project=job_project(job_id)))
+                                           project=job_project(job_id),
+                                           energization=current_energization(job_id, day)))
                 _write(("UPDATE plan_steps SET result=? WHERE id=?", (raw, step_id)))
 
         if "forecast" in steps:                                 # 4. Forecast

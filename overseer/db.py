@@ -190,6 +190,8 @@ def init_db():
             PRIMARY KEY (job_id, user_id)
         );
     """)
+    for table in ("action_log", "facts", "events", "plan_steps", "outbox", "approvals", "clocks", "decisions"):
+        conn.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_job ON {table}(job_id)")
     # Add columns that older databases do not have
     for table, column in [("jobs", "project_id"), ("jobs", "job_type"),
                           ("jobs", "created_by"), ("jobs", "instruction"),

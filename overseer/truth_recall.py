@@ -30,13 +30,16 @@ def _id(*parts) -> str:
 def check_conflict(job_id: str, vendor: str, field: str, new_fact_id: str):
     """
     Return the existing live fact for (job_id, vendor, field) if its value
-    differs from the new fact, else None. Only looks at non-superseded facts.
+    differs from the new fact, else None. Only looks at non-superseded facts
+    stored before the new one (lower rowid), so a check replayed after a kill
+    can never let an older fact supersede a newer one (issue 13).
     """
     conn = get_conn()
     rows = [dict(r) for r in conn.execute(
         "SELECT * FROM facts WHERE job_id=? AND vendor=? AND field=?"
-        " AND superseded_by IS NULL AND id!=?",
-        (job_id, vendor, field, new_fact_id)).fetchall()]
+        " AND superseded_by IS NULL AND id!=?"
+        " AND rowid < (SELECT rowid FROM facts WHERE id=?)",
+        (job_id, vendor, field, new_fact_id, new_fact_id)).fetchall()]
     new_row = conn.execute("SELECT value FROM facts WHERE id=?",
                            (new_fact_id,)).fetchone()
     conn.close()
