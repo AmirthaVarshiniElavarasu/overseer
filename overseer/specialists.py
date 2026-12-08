@@ -14,6 +14,12 @@ from datetime import date, datetime, timezone
 from overseer.db import get_conn
 
 
+# Sub-supplier names that X-Ray and the specialist recognise: the synthetic
+# TEST-SUB-A..Z (Rule 8) plus the Helix scenario's names.
+SUB_PATTERN = os.getenv("OVERSEER_SUB_PATTERN",
+                        r"TEST-SUB-[A-Z]|Bharatiya-Controls|Indus-Pumps|National-Coatings|Rajputana-Steel")
+
+
 def _env_date(var: str, default: date) -> date:
     val = os.getenv(var, "")
     try:
@@ -35,8 +41,7 @@ FIELDS = {
     "price_change_clause": ("a clause or notice that prices may change", r"\bprices?\b.*(revis|chang|escalat)|(revis|chang|escalat).*\bprices?\b", "text"),
     "lead_time_weeks": ("quoted lead time", r"lead time", "weeks"),
     "sub_supplier": ("another company making or supplying a part; one entry per company",
-                    os.getenv("OVERSEER_SUB_MUST_CONTAIN",
-                              r"Bharatiya-Controls|Indus-Pumps|National-Coatings|Rajputana-Steel"), "sub"),
+                    os.getenv("OVERSEER_SUB_MUST_CONTAIN", SUB_PATTERN), "sub"),
     "delay_weeks": ("a reported delay", r"delay|postpone|slip", "weeks"),
     "revised_price_inr": ("a new price replacing an earlier one", r"revis|new price", "inr"),
     "site_delivery_date": ("date of delivery to site", r"deliver", "date"),
@@ -184,9 +189,7 @@ def _read_value(kind: str, quote: str):
         # "6-month storage limit" names the limit; it is not the notice period in days
         return _one(rf"\b(\d+) {kind[:-1]}s?\b", quote)
     if kind == "sub":
-        _sub_pat = os.getenv("OVERSEER_SUB_PATTERN",
-                             r"Bharatiya-Controls|Indus-Pumps|National-Coatings|Rajputana-Steel")
-        return _one(rf"\b(?:{_sub_pat})\b", quote)
+        return _one(rf"\b(?:{SUB_PATTERN})\b", quote)
     if kind == "after_colon":
         return quote.split(":", 1)[-1].strip().rstrip(".") or None
     return quote

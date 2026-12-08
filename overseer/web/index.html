@@ -149,10 +149,12 @@
         <div class="sidebar-job">
           <label class="sidebar-label">Job</label>
           <select id="job" class="sidebar-select"></select>
-          <input id="name" class="sidebar-input" maxlength="40" placeholder="New job name">
+          <input id="name" class="sidebar-input" maxlength="40" hidden>
+          <div id="job-meta" class="dim small job-meta"></div>
           <div class="btn-row">
-            <button id="start" class="btn primary sm">▶ Start</button>
+            <button id="start" class="btn primary sm" title="Pick a job from the agent's suggestions">+ New job</button>
             <button id="stop" class="btn danger sm" disabled>⏹ Kill</button>
+            <button id="resume" class="btn secondary sm" hidden>↻ Resume</button>
           </div>
           <div class="progress-block">
             <div class="progress-info">
@@ -174,6 +176,12 @@
           Workspace
         </div>
         <nav id="tabs" class="sidebar-nav">
+          <button class="nav-btn" data-tab="projects" id="nav-projects">
+            <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
+              <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z"/>
+            </svg>
+            Projects
+          </button>
           <button class="nav-btn on" data-tab="overview">
             <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
               <path d="M3 4a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1V4zM3 12a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1v-3zM12 3a1 1 0 00-1 1v3a1 1 0 001 1h3a1 1 0 001-1V4a1 1 0 00-1-1h-3zM11 12a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-3z"/>
@@ -237,12 +245,6 @@
               <path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z"/>
             </svg>
             Users &amp; Hierarchy
-          </button>
-          <button class="nav-btn" data-tab="projects" id="nav-projects" hidden>
-            <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
-              <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z"/>
-            </svg>
-            Projects
           </button>
         </nav>
 

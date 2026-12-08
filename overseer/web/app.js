@@ -14,6 +14,14 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+// A 17px stroked toolbar icon from [tag, attrs] parts — built as nodes, never markup.
+function icon(...parts) {
+  const root = svg("svg", { width: "17", height: "17", viewBox: "0 0 24 24", fill: "none", "aria-hidden": "true" });
+  const line = { stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round" };
+  for (const [tag, attrs] of parts) root.append(svg(tag, attrs.fill ? attrs : { ...line, ...attrs }));
+  return root;
+}
+
 function svg(tag, attrs, text) {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
   for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
@@ -74,11 +82,9 @@ function applyRole(role) {
   if ($("new-project-btn"))   $("new-project-btn").hidden   = !canEdit;
   if ($("project-actions"))   $("project-actions").hidden   = true;    // shown after selection
 
-  // Disable start button for juniors (read-only)
-  if ($("start")) {
-    $("start").disabled = isJunior;
-    $("start").title    = isJunior ? "Juniors cannot start jobs — ask your manager" : "";
-  }
+  // Juniors only view the jobs assigned to them
+  if ($("start")) $("start").hidden = isJunior;
+  if ($("stop"))  $("stop").hidden  = isJunior;
 }
 
 async function showApp() {
@@ -110,6 +116,7 @@ async function showApp() {
   fillJobs(data.jobs);
   if (!job && data.jobs.length) job = data.jobs[0].id;
   if (job) { $("job").value = job; $("name").value = ""; }
+  else showTab("projects");
   refresh();
 }
 
@@ -662,6 +669,34 @@ function overviewPanel(view) {
 
 // ── OVERVIEW TAB ──────────────────────────────────────────────────────────────
 
+// The answer to a custom job. Model text is shown as text; only verified quotes count.
+function reportCard(view) {
+  const j = view.job || {};
+  if (j.job_type !== "custom") return null;
+  const r = view.report;
+  const KIND = { match: "ok", flag: "warn", cannot_match: "bad" };
+  const WORD = { match: "Every point verified", flag: "Some points could not be verified",
+                 cannot_match: "Nothing could be verified" };
+  const answers = ((j.brief || {}).questions || []).map((q, i) => [q, ((j.brief || {}).answers || [])[i] || "—"]);
+  return el("section", { class: "card report-card" },
+    el("p", { class: "dim small" }, "YOUR INSTRUCTION"),
+    el("p", { class: "report-instruction" }, j.instruction || ""),
+    answers.length ? dataTable(["Agent asked", "You answered"], answers) : null,
+    !r ? el("p", { class: "dim small" }, view.running ? "The agents are working… the answer appears when the job finishes."
+                                                       : "No answer yet. Resume the job to finish it.")
+       : el("div", {},
+          el("p", { class: "dim small" }, "AGENT'S ANSWER · ",
+            el("span", { class: "pill " + (KIND[r.status] || "") }, WORD[r.status] || r.status)),
+          el("p", { class: "report-answer" }, r.answer),
+          r.points.length ? dataTable(["Point", "Document", "Exact quote"],
+            r.points.map((p) => [p.text, p.doc_name, el("span", { class: "src-quote" }, p.quote)])) : null,
+          r.unverified.length ? el("div", { class: "warn-box" },
+            el("strong", {}, "Not verified — the quote is not in the document, so do not rely on these: "),
+            ...r.unverified.map((p) => el("div", {}, p.text + " (" + (p.doc_name || "no document") + ")"))) : null,
+          r.assumptions.length ? el("div", {}, el("p", { class: "dim small" }, "Assumptions the agent made:"),
+            el("ul", {}, ...r.assumptions.map((a) => el("li", { class: "small" }, a)))) : null));
+}
+
 function overview(view) {
   const st = view.status;
   // Guard: daily_status may return a minimal error dict (no job data yet)
@@ -700,6 +735,9 @@ function overview(view) {
   if (panel) { $("overview").replaceChildren(...panel.filter(Boolean)); return; }
 
   $("overview").replaceChildren(
+
+    // A custom job: the manager's instruction and the agent's answer
+    reportCard(view),
 
     // Deadline hero
     deadlineHero(st.energization, st.date),
@@ -1105,12 +1143,9 @@ function initChatTab() {
     title: "Attach image — vision model will analyze it",
     type: "button",
   });
-  imgBtn.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <rect x="3" y="3" width="18" height="18" rx="3" stroke="currentColor" stroke-width="1.6"/>
-    <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor"/>
-    <path d="M3 16l4-4 3 3 3-3 5 5" stroke="currentColor" stroke-width="1.6"
-      stroke-linecap="round" stroke-linejoin="round"/>
-  </svg>`;
+  imgBtn.append(icon(["rect", { x: "3", y: "3", width: "18", height: "18", rx: "3" }],
+                     ["circle", { cx: "8.5", cy: "8.5", r: "1.5", fill: "currentColor" }],
+                     ["path", { d: "M3 16l4-4 3 3 3-3 5 5" }]));
   imgBtn.addEventListener("click", () => imageFileIn.click());
 
   async function sendImage() {
@@ -1182,12 +1217,10 @@ function initChatTab() {
     title: "Hold to record — click once to start, again to stop and transcribe",
     type: "button",
   });
-  micBtn.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <rect x="9" y="2" width="6" height="12" rx="3" stroke="currentColor" stroke-width="1.6"/>
-    <path d="M5 10a7 7 0 0014 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-    <line x1="12" y1="20" x2="12" y2="17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-    <line x1="9"  y1="22" x2="15" y2="22" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-  </svg>`;
+  micBtn.append(icon(["rect", { x: "9", y: "2", width: "6", height: "12", rx: "3" }],
+                     ["path", { d: "M5 10a7 7 0 0014 0" }],
+                     ["line", { x1: "12", y1: "20", x2: "12", y2: "17" }],
+                     ["line", { x1: "9", y1: "22", x2: "15", y2: "22" }]));
 
   function setMicRecording(on) {
     voiceRecording = on;
@@ -1321,34 +1354,31 @@ function initChatTab() {
 
   const docBtn = el("button", {
     class: "chat-toolbar-btn",
-    title: "Attach a vendor document — the AI will request manager approval before processing",
+    title: "Add a vendor document to the selected project",
     type: "button",
   });
-  docBtn.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"
-      stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  </svg>`;
+  docBtn.append(icon(["path", { d: "M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" }]));
   docBtn.addEventListener("click", () => docFileIn.click());
 
   async function sendDoc() {
     if (!pendingDocFile) return;
-    if (!job) { toast("Select a job first.", "warn"); return; }
+    if (!activeProjectId) { toast("Select a project first.", "warn"); return; }
     const vendor = docPreview._getVendor ? docPreview._getVendor() : VENDORS[0];
     const fileRef = pendingDocFile;
     clearDoc();
 
     msgList.append(el("div", { class: "chat-msg user" },
       el("div", { class: "chat-bubble" },
-        "📄 Submit for processing: " + fileRef.name + " (vendor: " + vendor + ")")));
+        "📄 Add to project: " + fileRef.name + " (vendor: " + vendor + ")")));
     const thinking = el("div", { class: "chat-msg assistant" },
-      el("div", { class: "chat-bubble chat-thinking" }, "Sending to approval queue…"));
+      el("div", { class: "chat-bubble chat-thinking" }, "Reading the document…"));
     msgList.append(thinking);
     msgList.scrollTop = msgList.scrollHeight;
     sendBtn.disabled = docBtn.disabled = input.disabled = true;
 
     try {
       const bytes = await fileRef.arrayBuffer();
-      const resp = await fetch("/api/jobs/" + encodeURIComponent(job) + "/upload", {
+      const resp = await fetch("/api/projects/" + encodeURIComponent(activeProjectId) + "/documents", {
         method: "POST",
         headers: {
           "X-Overseer": "1",
@@ -1361,14 +1391,12 @@ function initChatTab() {
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Upload failed");
       thinking.remove();
-      const reply = data.pending_approval
-        ? "Document ‘" + fileRef.name + "’ has been submitted for manager approval. "
-          + "Check the Approvals tab — once approved, the AI will extract all vendor facts automatically."
-        : "Document processed. " + (data.facts || []).length + " fact(s) extracted.";
+      const reply = "I have read ‘" + fileRef.name + "’ (" + data.chars.toLocaleString()
+        + " characters) and added it to the project. Open Projects to see which jobs I suggest.";
       msgList.append(el("div", { class: "chat-msg assistant" },
         el("div", { class: "chat-bubble" }, reply)));
-      toast(data.pending_approval ? "Submitted for approval." : "Document processed.", "ok");
-      lastView = ""; refresh();
+      toast("Document added to the project.", "ok");
+      loadProjects();
     } catch (err) {
       thinking.remove();
       msgList.append(el("div", { class: "chat-msg assistant" },
@@ -1593,60 +1621,12 @@ async function renderAdminTab() {
     overview, treeEl, form);
 }
 
-// ── UPLOAD TAB ───────────────────────────────────────────────────────────────
+// ── VENDORS AND FILE TYPES ───────────────────────────────────────────────────
 
 const VENDORS = ["TEST-VENDOR-A", "TEST-VENDOR-B", "TEST-VENDOR-C",
                  "TEST-VENDOR-D", "TEST-VENDOR-E", "TEST-VENDOR-F"];
 
 const _ACCEPT_TYPES = ".txt,.pdf,.docx,.json,.csv,.tsv,.md,.html,.xml,.yml,.yaml,.rst,.log,.ini,.toml";
-
-async function _doUpload(vendorCode, file, resultBox, btn, btnLabel) {
-  if (!job) { toast("Select a job first.", "warn"); return; }
-  btn.disabled = true;
-  btn.textContent = "Sending for approval…";
-  resultBox.replaceChildren();
-  try {
-    const bytes = await file.arrayBuffer();
-    const resp = await fetch("/api/jobs/" + encodeURIComponent(job) + "/upload", {
-      method: "POST",
-      headers: {
-        "X-Overseer": "1",
-        "X-Upload-Vendor": vendorCode,
-        "X-Upload-Filename": file.name,
-        "Content-Type": file.type || "application/octet-stream",
-      },
-      body: bytes,
-    });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.error || "Upload failed");
-    const replaced = data.replaced ? " (replaced existing)" : "";
-    const factsHtml = (data.facts || []).length
-      ? dataTable(["Field", "Value", "Source text"],
-          data.facts.map((f) => [f.field, f.value,
-            el("span", { class: "src-quote" }, f.source_text)]))
-      : el("p", { class: "dim small" }, "No facts extracted from this document.");
-    const conflicts = (data.conflicts || []);
-    const conflictsHtml = conflicts.length
-      ? el("div", { class: "warn-box" },
-          el("strong", {}, "Conflicts detected: "),
-          ...conflicts.map((c) =>
-            el("div", {}, c.vendor + " " + c.field + ": " + c.old.value + " → superseded")))
-      : null;
-    if (data.pending_approval) {
-      resultBox.replaceChildren(
-        el("p", { class: "dim small" }, "✓ " + file.name + " sent for manager approval."));
-      toast("Document submitted for manager approval.", "ok");
-    } else {
-      resultBox.replaceChildren(
-        el("p", { class: "dim small" }, file.name + replaced),
-        conflictsHtml || el("span", {}),
-        factsHtml);
-      toast((data.facts || []).length + " fact(s) extracted" + replaced + ".", "ok");
-    }
-    lastView = ""; refresh();
-  } catch (err) { toast(err.message, "err"); }
-  finally { btn.disabled = false; btn.textContent = btnLabel; }
-}
 
 // ── RENDER ────────────────────────────────────────────────────────────────────
 
@@ -1658,11 +1638,16 @@ function render(view) {
   $("state").textContent =
     view.running          ? `Running day ${view.days_done}…`
     : view.days_done === view.days ? "Finished ✓"
-    : view.stopped_by_you ? "Killed — press Start to resume"
+    : view.stopped_by_you ? "Killed — press Resume to continue"
     : `Stopped at day ${view.days_done}`;
-  $("start").disabled = view.running;
-  $("stop").disabled  = !view.running;
+  $("resume").hidden = view.running || view.days_done === view.days || !view.job.can_manage;
+  $("stop").disabled  = !view.running || !view.job.can_manage;
   $("problem").textContent = view.problem || "";
+  const TYPE = { document_check: "Document check", delivery_forecast: "Delivery forecast",
+                 supplier_risk: "Supplier risk map", full_watch: "Full project watch", custom: "Custom job" };
+  const who = (view.job.assignees || []).map((a) => a.username).join(", ");
+  $("job-meta").textContent = (TYPE[view.job.job_type] || "Full project watch")
+    + (who ? " · assigned to " + who : "");
 
   const key = JSON.stringify([view.status, view.approvals, view.sent, view.facts.length, view.log.length]);
   if (key === lastView) return;
@@ -1688,7 +1673,6 @@ async function refresh() {
     else {
       $("state").textContent   = view.running ? "Starting…" : "Could not start";
       $("problem").textContent = view.problem || "";
-      $("start").disabled      = view.running;
       $("stop").disabled       = !view.running;
     }
     again = view.running;
@@ -1765,20 +1749,19 @@ $("job").addEventListener("change", (e) => {
     btn.classList.toggle("on", isOv);
     $(btn.dataset.tab).hidden = !isOv;
   }
-  renderUploadTab();   // refresh uploads list for new job
   refresh();
 });
 
-$("start").addEventListener("click", async () => {
-  const jobName = $("name").value.trim();
-  if (!jobName) { $("problem").textContent = "Enter a job name first."; return; }
-  if (!activeProjectId) { $("problem").textContent = "Select a project first."; return; }
+// New jobs are chosen in the project's workspace, from the agent's suggestions
+$("start").addEventListener("click", () => {
+  if (!activeProjectId) { toast("Select or create a project first.", "warn"); }
+  showTab("projects");
+});
+
+$("resume").addEventListener("click", async () => {
   try {
-    await call("/api/jobs", { name: jobName, pace: 1, project_id: activeProjectId });
-    job = jobName; day = null; lastView = "";
-    const q = "?project_id=" + encodeURIComponent(activeProjectId);
-    fillJobs((await call("/api/jobs" + q)).jobs);
-    toast("Job started.", "ok");
+    await call("/api/jobs/" + encodeURIComponent(job) + "/resume", {});
+    toast("Resumed from the last finished day.", "ok");
     refresh();
   } catch (err) { $("problem").textContent = err.message; }
 });
@@ -1903,94 +1886,310 @@ $("manage-members-btn").addEventListener("click", () => {
 function renderProjectsTab() {
   const pane = $("projects");
   if (!pane || pane.hidden) return;
-  pane.replaceChildren();
+  const canCreate = currentUser.role === "admin" || currentUser.role === "manager";
+  const project = allProjects.find((p) => p.id === activeProjectId);
 
-  const isAdmin   = currentUser.role === "admin";
-  const isManager = currentUser.role === "manager";
-  const canCreate = isAdmin || isManager;
+  const list = el("div", { class: "pw-list" },
+    ...allProjects.map((p) => el("button", {
+      class: "pw-proj" + (p.id === activeProjectId ? " on" : ""),
+      onclick() { selectProject(p.id); },
+    }, el("strong", {}, p.name),
+       el("span", { class: "dim small" }, (p.documents || 0) + " docs · manager: " + p.manager))),
+    canCreate ? el("button", { class: "btn secondary sm", onclick: newProject }, "+ New project") : null);
 
-  const hdr = el("div", { style: "padding:24px 24px 0;display:flex;align-items:center;gap:12px" },
-    el("h2", { style: "margin:0;font-size:18px;color:var(--text)" }, "Projects"),
-    canCreate ? el("button", { class: "btn secondary sm", onclick() {
-      const name = prompt("New project name:");
-      if (!name || !name.trim()) return;
-      const desc = prompt("Description (optional):") || "";
-      call("/api/projects", { name: name.trim(), description: desc.trim() })
-        .then(() => { toast("Project created.", "ok"); loadProjects(); })
-        .catch((err) => toast(err.message, "err"));
-    }}, "+ New Project") : null);
-  pane.appendChild(hdr);
+  pane.replaceChildren(...[
+    el("div", { class: "pw-head" }, el("h2", { class: "section" }, "Projects"), agentBadge()),
+    allProjects.length ? list : emptyMsg(canCreate
+      ? "No projects yet. Create one, upload its vendor documents, and the agents will suggest jobs."
+      : "You have not been added to any project yet. Ask your manager."),
+    project ? projectWorkspace(project) : (allProjects.length ? emptyMsg("Choose a project above.") : null),
+    !allProjects.length && canCreate ? el("button", { class: "btn primary sm", onclick: newProject }, "+ New project") : null,
+  ].filter(Boolean));
+}
 
-  if (!allProjects.length) {
-    pane.appendChild(el("p", { style: "padding:24px;color:var(--muted)" },
-      canCreate ? "No projects yet. Click + New Project to create one."
-                : "You have not been assigned to any projects yet."));
-    return;
+function selectProject(pid) {
+  $("project-select").value = pid;
+  $("project-select").dispatchEvent(new Event("change"));
+}
+
+function newProject() {
+  const name = prompt("New project name:");
+  if (!name || !name.trim()) return;
+  const desc = prompt("Description (optional):") || "";
+  const body = { name: name.trim(), description: desc.trim() };
+  if (currentUser.role === "admin") {
+    const managers = allUsers.filter((u) => u.role === "manager").map((u) => u.username);
+    const m = managers.length ? prompt("Manager for this project (" + managers.join(", ") + "), or leave empty to manage it yourself:") : "";
+    if (m && m.trim()) body.manager = m.trim();
+  }
+  call("/api/projects", body)
+    .then(async (r) => { toast("Project created. Upload its documents next.", "ok"); await loadProjects(); selectProject(r.id); })
+    .catch((err) => toast(err.message, "err"));
+}
+
+let agentState = null;
+function agentBadge() {
+  const badge = el("span", { class: "pw-agent dim small" }, "Checking local AI…");
+  call("/api/agents").then((s) => {
+    agentState = s;
+    badge.className = "pw-agent small " + (s.ok ? "ok" : "bad");
+    badge.textContent = s.ok
+      ? "● Local AI connected — qwen2.5:14b (planner), gemma4:e4b (specialists), nomic-embed-text"
+      : "● Local AI not ready — " + (s.error || "missing " + s.missing.join(", "));
+  }).catch(() => { badge.textContent = "● Local AI status unknown"; });
+  return badge;
+}
+
+function pwSection(n, title, ...content) {
+  return el("section", { class: "pw-section" },
+    el("h3", {}, el("span", { class: "pw-step" }, String(n)), title), ...content);
+}
+
+function projectWorkspace(p) {
+  const mine = !!p.can_manage;
+  const pid = encodeURIComponent(p.id);
+  const box = el("div", { class: "pw" });
+  const docsBox = el("div", {}), teamBox = el("div", {}), agentBox = el("div", {}), jobsBox = el("div", {});
+
+  const head = el("div", { class: "pw-title" },
+    el("div", {},
+      el("h2", {}, p.name),
+      el("p", { class: "dim small" }, (p.description || "No description") + " · manager: " + p.manager)),
+    mine ? el("div", { class: "btn-row" },
+      el("button", { class: "btn ghost xs", async onclick() {
+        const name = prompt("Project name:", p.name);
+        if (name === null) return;
+        const description = prompt("Description:", p.description || "");
+        if (description === null) return;
+        try {
+          await callJSON("PATCH", "/api/projects/" + pid, { name: name.trim(), description });
+          toast("Project updated.", "ok"); loadProjects();
+        } catch (err) { toast(err.message, "err"); }
+      }}, "Edit"),
+      el("button", { class: "btn danger xs", async onclick() {
+        if (!confirm("Delete project \"" + p.name + "\"?")) return;
+        try {
+          await callDEL("/api/projects/" + pid);
+          toast("Project deleted.", "warn"); activeProjectId = null; loadProjects();
+        } catch (err) { toast(err.message, "err"); }
+      }}, "Delete")) : null);
+
+  // 1. documents
+  async function loadDocs() {
+    const { documents } = await call("/api/projects/" + pid + "/documents");
+    const rows = documents.map((d) => [d.doc_name, d.vendor, d.chars.toLocaleString() + " chars",
+      d.uploaded_by, mine ? el("button", { class: "btn ghost xs", async onclick() {
+        await callDEL("/api/projects/" + pid + "/documents/" + encodeURIComponent(d.id));
+        toast("Document removed.", "warn"); loadDocs(); loadAgent();
+      }}, "Remove") : ""]);
+    const form = mine ? uploadForm(p.id, () => { loadDocs(); loadAgent(); loadProjects(); }) : null;
+    docsBox.replaceChildren(...[
+      documents.length ? dataTable(["Document", "Vendor", "Size", "Uploaded by", ""], rows)
+                       : emptyMsg(mine ? "No documents yet. Upload the vendors' quotes, submittals, warranties and emails." : "No documents yet."),
+      form].filter(Boolean));
   }
 
-  const grid = el("div", { class: "projects-grid" });
-  allProjects.forEach((p) => {
-    // manager can manage only projects they own
-    const isMine = isAdmin || (isManager && p.created_by === currentUser.username);
-    const memberChips = (p.members || []).map((m) =>
-      el("span", { class: "member-chip" }, m.username || m.user_id));
-
-    const memberRow = el("div", { class: "assign-member-row" });
-    if (isMine && allUsers.length) {
-      const sel = el("select");
-      sel.appendChild(el("option", { value: "" }, "Assign user…"));
-      (allUsers || []).forEach((u) => {
-        const inProject = (p.members || []).some((m) => m.user_id === u.id);
-        if (!inProject) sel.appendChild(el("option", { value: u.id }, u.username + " (" + u.role + ")"));
-      });
-      const addBtn = el("button", { class: "btn secondary xs", async onclick() {
+  // 2. team
+  function loadTeam() {
+    const juniors = (p.members || []).filter((m) => m.role === "junior");
+    const chips = juniors.map((m) => el("span", { class: "member-chip" }, m.username,
+      mine ? el("button", { class: "chip-x", title: "Remove", async onclick() {
+        await callDEL("/api/projects/" + pid + "/members/" + encodeURIComponent(m.user_id));
+        toast("Removed from project.", "warn"); loadProjects();
+      }}, "×") : null));
+    let add = null;
+    if (mine) {
+      const choices = allUsers.filter((u) => u.role === "junior" && !juniors.some((m) => m.user_id === u.id));
+      const sel = el("select", { class: "sidebar-select" }, el("option", { value: "" }, "Add a junior…"),
+        ...choices.map((u) => el("option", { value: u.id }, u.username)));
+      add = el("div", { class: "assign-member-row" }, sel, el("button", { class: "btn secondary xs", async onclick() {
         if (!sel.value) return;
-        await call("/api/projects/" + encodeURIComponent(p.id) + "/members", { user_id: sel.value });
-        toast("Member added.", "ok");
-        loadProjects();
-      }}, "Add");
-      memberRow.append(sel, addBtn);
+        try {
+          await call("/api/projects/" + pid + "/members", { user_id: sel.value });
+          toast("Junior added to project.", "ok"); loadProjects();
+        } catch (err) { toast(err.message, "err"); }
+      }}, "Add"));
     }
+    teamBox.replaceChildren(...[
+      el("div", { class: "project-card-members" }, ...(chips.length ? chips : [emptyMsg("No juniors on this project yet.")])),
+      add].filter(Boolean));
+  }
 
-    const removeBtns = isMine ? (p.members || []).map((m) =>
-      el("span", {}, el("button", { class: "btn ghost xs", style: "font-size:10px", async onclick() {
-        await callDEL("/api/projects/" + encodeURIComponent(p.id) + "/members/" + encodeURIComponent(m.user_id));
-        toast("Member removed.", "warn");
-        loadProjects();
-      }}, "Remove " + (m.username || m.user_id))) ) : [];
+  // 3. the agent asks what to do — one of its suggestions, or anything the manager writes
+  async function loadAgent() {
+    const data = await call("/api/projects/" + pid + "/suggestions");
+    const hasDocs = data.suggestions.some((s) => s.applies);
+    let chosen = data.recommended;
+    let brief = null;                      // the agent's plan for a custom instruction
+    const customBox = el("div", { class: "pw-custom", hidden: "" });
 
-    const card = el("div", { class: "project-card" + (p.id === activeProjectId ? " active" : "") },
-      el("div", { class: "project-card-name" }, p.name),
-      el("div", { class: "project-card-desc" }, p.description || ""),
-      el("div", { class: "project-card-meta" }, "Created by " + p.created_by + " · " + p.created_at.slice(0, 10)),
-      el("div", { class: "project-card-members" },
-        memberChips.length ? memberChips : el("span", { style: "color:var(--muted2);font-size:11px" }, "No members"),
-        ...removeBtns),
-      memberRow,
-      el("div", { class: "project-card-actions" },
-        el("button", { class: "btn secondary xs", onclick() {
-          $("project-select").value = p.id;
-          $("project-select").dispatchEvent(new Event("change"));
-          for (const btn of $("tabs").querySelectorAll("button[data-tab]")) {
-            btn.classList.toggle("on", btn.dataset.tab === "overview");
-            $(btn.dataset.tab).hidden = btn.dataset.tab !== "overview";
+    const pick = (card, kind) => {
+      chosen = kind;
+      cards.forEach((c) => c.classList.toggle("on", c === card));
+      customBox.hidden = kind !== "custom";
+    };
+    const cards = data.suggestions.map((s) => {
+      const card = el("button", {
+        class: "pw-job" + (s.recommended ? " rec" : "") + (s.applies ? "" : " off"),
+        disabled: !s.applies ? "" : null,
+        onclick() { pick(card, s.job_type); },
+      },
+        el("strong", {}, s.label, s.recommended ? el("span", { class: "pw-rec" }, "Recommended") : null),
+        el("span", { class: "small" }, s.description),
+        el("span", { class: "dim small" }, "Why: " + s.reason));
+      if (s.job_type === chosen) card.classList.add("on");
+      return card;
+    });
+    const customCard = el("button", {
+      class: "pw-job pw-job-custom" + (hasDocs ? "" : " off"), disabled: hasDocs ? null : "",
+      onclick() { pick(customCard, "custom"); instruction.focus(); },
+    },
+      el("strong", {}, "Something else"),
+      el("span", { class: "small" }, "Tell the agent in your own words what you need. It plans the work, may ask a few questions, and answers with quotes from the documents."),
+      el("span", { class: "dim small" }, "Emails, orders and notices still wait for your approval."));
+    cards.push(customCard);
+
+    // the custom instruction, the agent's plan and its questions
+    const instruction = el("textarea", { class: "pw-instruction", maxlength: "2000", rows: "3",
+      placeholder: "e.g. Which vendors could miss energization? Draft emails asking them to confirm their dates." });
+    const planBox = el("div", { class: "pw-plan" });
+    const askBtn = el("button", { class: "btn secondary sm", async onclick() {
+      if (!instruction.value.trim()) { toast("Write what the agent should do.", "warn"); return; }
+      askBtn.disabled = true; askBtn.textContent = "The agent is reading the documents…";
+      try {
+        brief = await call("/api/projects/" + pid + "/brief", { instruction: instruction.value });
+        showPlan();
+      } catch (err) { toast(err.message, "err"); }
+      askBtn.disabled = false; askBtn.textContent = "Ask the agent to plan it";
+    }}, "Ask the agent to plan it");
+    instruction.addEventListener("input", () => { brief = null; planBox.replaceChildren(); });
+    const STEP = { read: "read documents", facts: "check facts", report: "write the answer",
+                   forecast: "forecast deliveries", chain: "map shared suppliers",
+                   clocks: "watch deadlines", plan: "propose vendor messages" };
+    let answerInputs = [];
+    function showPlan() {
+      answerInputs = brief.questions.map(() => el("input", { class: "sidebar-input", maxlength: "500",
+        placeholder: "Your answer (optional — the agent will state its assumption)" }));
+      planBox.replaceChildren(...[
+        el("div", { class: "pw-ask" }, el("span", { class: "pw-bot" }, "AI"), el("p", {}, brief.summary)),
+        el("div", { class: "pw-steps" }, ...brief.steps.map((s) => el("span", { class: "member-chip" }, STEP[s] || s))),
+        brief.questions.length ? el("div", { class: "pw-questions" },
+          el("p", { class: "dim small" }, "The agent would like to know (answer what you can, then run):"),
+          ...brief.questions.map((q, i) => el("label", { class: "pw-question" }, el("span", {}, q), answerInputs[i])))
+          : null,
+        el("p", { class: "dim small" }, "Planned by " + brief.planned_by + "."),
+      ].filter(Boolean));
+    }
+    customBox.append(instruction, el("div", { class: "btn-row" }, askBtn), planBox);
+
+    const juniors = (p.members || []).filter((m) => m.role === "junior");
+    const nameIn = el("input", { class: "sidebar-input", maxlength: "40", placeholder: "Job name, e.g. week-1-check" });
+    const boxes = juniors.map((m) => el("label", { class: "pw-check" },
+      el("input", { type: "checkbox", value: m.user_id }), " " + m.username));
+    const run = el("div", { class: "pw-run" },
+      nameIn,
+      el("div", { class: "pw-assign" }, el("span", { class: "dim small" }, "Assign to:"),
+        ...(boxes.length ? boxes : [el("span", { class: "dim small" }, "add juniors in step 2 first (optional)")])),
+      el("button", { class: "btn primary sm", async onclick(e) {
+        const name = nameIn.value.trim();
+        if (!chosen) { toast("Pick a job first.", "warn"); return; }
+        if (!name) { toast("Give the job a name.", "warn"); return; }
+        const body = { name, job_type: chosen,
+          assignees: boxes.map((b) => b.querySelector("input")).filter((i) => i.checked).map((i) => i.value) };
+        e.target.disabled = true;
+        try {
+          if (chosen === "custom") {
+            if (!instruction.value.trim()) throw new Error("Write what the agent should do.");
+            if (!brief) {        // run straight away: the agent plans it without questions
+              brief = await call("/api/projects/" + pid + "/brief", { instruction: instruction.value });
+            }
+            body.brief_id = brief.brief_id;
+            body.answers = answerInputs.map((i) => i.value);
           }
-        }}, "Open project"),
-        isMine ? el("button", { class: "btn danger xs", async onclick() {
-          if (!confirm("Delete project \"" + p.name + "\" and all its jobs?")) return;
-          await callDEL("/api/projects/" + encodeURIComponent(p.id));
-          toast("Deleted.", "warn");
-          if (activeProjectId === p.id) activeProjectId = null;
-          loadProjects();
-        }}, "Delete") : null));
-    grid.appendChild(card);
+          await call("/api/projects/" + pid + "/jobs", body);
+          toast("The agents have started the job.", "ok");
+          job = name; day = null; lastView = "";
+          fillJobs((await call("/api/jobs?project_id=" + pid)).jobs);
+          showTab("overview"); refresh();
+        } catch (err) { toast(err.message, "err"); }
+        e.target.disabled = false;
+      }}, "▶ Run job with the agents"));
+
+    agentBox.replaceChildren(...[
+      el("div", { class: "pw-ask" }, el("span", { class: "pw-bot" }, "AI"), el("p", {}, data.question)),
+      el("div", { class: "pw-jobs" }, ...cards), customBox, hasDocs ? run : null].filter(Boolean));
+  }
+
+  // 4. jobs
+  async function loadJobs() {
+    const { jobs } = await call("/api/jobs?project_id=" + pid);
+    const label = (t) => ({ document_check: "Document check", delivery_forecast: "Delivery forecast",
+      supplier_risk: "Supplier risk map", full_watch: "Full project watch", custom: "Custom" })[t] || t || "—";
+    jobsBox.replaceChildren(jobs.length ? dataTable(["Job", "Type", "Status", "Started by", ""],
+      jobs.map((j) => [j.id, label(j.job_type), j.status, j.created_by || "—",
+        el("button", { class: "btn ghost xs", onclick() {
+          job = j.id; day = null; lastView = ""; $("job").value = j.id; showTab("overview"); refresh();
+        }}, "Open")]))
+      : emptyMsg(mine ? "No jobs yet. Pick one in step 3." : "No jobs have been assigned to you in this project."));
+  }
+
+  box.append(...[head,
+    pwSection(1, "Documents", docsBox),
+    pwSection(2, "Team", teamBox),
+    mine ? pwSection(3, "What should the agents do?", agentBox) : null,
+    pwSection(mine ? 4 : 3, mine ? "Jobs" : "Your jobs", jobsBox)].filter(Boolean));
+  loadDocs().catch((e) => docsBox.replaceChildren(emptyMsg(e.message)));
+  loadTeam();
+  if (mine) loadAgent().catch((e) => agentBox.replaceChildren(emptyMsg(e.message)));
+  loadJobs().catch((e) => jobsBox.replaceChildren(emptyMsg(e.message)));
+  return box;
+}
+
+function uploadForm(projectId, done) {
+  const vendor = el("select", { class: "sidebar-select" }, ...VENDORS.map((v) => el("option", { value: v }, v)));
+  const file = el("input", { type: "file", accept: _ACCEPT_TYPES, multiple: "" });
+  const btn = el("button", { class: "btn secondary sm", async onclick() {
+    if (!file.files.length) { toast("Choose a file first.", "warn"); return; }
+    btn.disabled = true;
+    try {
+      for (const f of file.files) {
+        const resp = await fetch("/api/projects/" + encodeURIComponent(projectId) + "/documents", {
+          method: "POST",
+          headers: { "X-Overseer": "1", "X-Upload-Vendor": vendor.value,
+                     "X-Upload-Filename": f.name, "Content-Type": f.type || "application/octet-stream" },
+          body: await f.arrayBuffer(),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(f.name + ": " + (data.error || "upload failed"));
+      }
+      toast("Uploaded and read.", "ok");
+      file.value = ""; done();
+    } catch (err) { toast(err.message, "err"); }
+    btn.disabled = false;
+  }}, "Upload");
+  return el("div", { class: "pw-upload" }, vendor, file, btn);
+}
+
+function showTab(name) {
+  for (const b of $("tabs").querySelectorAll("button[data-tab]")) {
+    b.classList.toggle("on", b.dataset.tab === name);
+    $(b.dataset.tab).hidden = b.dataset.tab !== name;
+  }
+  if (name === "projects") renderProjectsTab();
+}
+
+async function callJSON(method, path, body) {
+  const res = await fetch(path, {
+    method, headers: { "Content-Type": "application/json", "X-Overseer": "1" },
+    body: JSON.stringify(body || {}),
   });
-  pane.appendChild(grid);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
 }
 
 // ── BOOT ─────────────────────────────────────────────────────────────────────
 
-initUploadTab();
 initChatTab();
 
 // If URL is /setup?token=..., show password-setup form instead of login

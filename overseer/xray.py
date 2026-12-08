@@ -18,11 +18,9 @@ from overseer import reader
 from overseer.db import get_conn
 from overseer.forecast import (DELAY_COST_PER_DAY_INR, MITIGATION_COST_INR,
                                value_of_information)
-from overseer.specialists import ENERGIZATION
+from overseer.specialists import ENERGIZATION, SUB_PATTERN
 
-_SUB_RAW = os.getenv("OVERSEER_SUB_PATTERN",
-                     r"Bharatiya-Controls|Indus-Pumps|National-Coatings|Rajputana-Steel")
-SUB = re.compile(rf"\b(?:{_SUB_RAW})\b")
+SUB = re.compile(rf"\b(?:{SUB_PATTERN})\b")
 DISRUPTION_DAYS = 56
 DISRUPTION_PROBABILITY = 0.2
 

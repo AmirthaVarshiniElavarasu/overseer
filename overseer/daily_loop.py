@@ -21,6 +21,7 @@ from overseer.clocks import (compute_clocks, current_energization, extension_req
 from overseer.db import DB_PATH, get_conn
 from overseer.forecast import vendor_forecasts
 from overseer.outbox import dispatch_pending
+from overseer.projects import job_instruction, job_project, job_steps, write_report
 from overseer.planner import (build_prompt, injection_warnings, recipient_for,
                               validate)
 from overseer.scenario import DAYS, ENERGIZATION_CHANGES, EVENTS
@@ -79,6 +80,9 @@ def create_job(job_id: str, seed: int, project_id: str = None, load_scenario: bo
         "INSERT OR IGNORE INTO jobs (id, name, status, seed, created_at, updated_at, project_id)"
         " VALUES (?, 'New Job', 'pending', ?, ?, ?, ?)",
         (job_id, seed, _now(), _now(), project_id))]
+    # a project's job reads the project's documents, never the demo script
+    if load_scenario and _query("SELECT 1 FROM jobs WHERE id=? AND project_id IS NOT NULL", job_id):
+        load_scenario = False
     if load_scenario:
         for day, vendor, doc_name, text in EVENTS:
             statements.append((
@@ -135,8 +139,8 @@ def _check_facts(job_id: str, step_id: str, event: dict, specialist, embed, coll
     return log
 
 
-def _map_the_chain(job_id: str, day: int, embed=None, vendor_docs=None) -> list:
-    """3. Map the Chain: ask each vendor that shares a supplier about its capacity."""
+def _map_the_chain(job_id: str, day: int, embed=None, vendor_docs=None, ask=True) -> list:
+    """3. Map the Chain: flag shared suppliers; if ask, ask each vendor about its capacity."""
     # before: regex-only on day-1 state (baseline for change detection, no semantic drift)
     before = shared_suppliers(build_graph(find_links(job_id, day - 1)))
     # shared: regex + semantic for current day (enhanced discovery)
@@ -146,7 +150,7 @@ def _map_the_chain(job_id: str, day: int, embed=None, vendor_docs=None) -> list:
         sub, vendors = item["sub"], item["vendors"]
         if before.get(sub) != vendors:
             log.append(("xray", f"{sub} is shared by {', '.join(vendors)}"))
-        for vendor in vendors:
+        for vendor in (vendors if ask else []):
             evidence = next(e for e in item["evidence"] if e["vendor"] == vendor)
             # one question per vendor and supplier: the fixed ref stops repeats
             propose(job_id, "send_rfi", recipient_for(vendor), capacity_question(sub, evidence),
@@ -194,6 +198,7 @@ def _run_day(job_id: str, day: int, planner, specialist, embed, collections):
     _write(("INSERT OR IGNORE INTO plan_steps VALUES (?, ?, ?, ?, 'running', NULL)",
             (step_id, job_id, day, f"Day {day}")))
     events = _load_events(job_id, day)
+    steps = job_steps(job_id)       # which steps this kind of job runs
     log = []
 
     if events:
@@ -202,26 +207,35 @@ def _run_day(job_id: str, day: int, planner, specialist, embed, collections):
         for event in events:                                    # 2. Check Facts
             log += _check_facts(job_id, step_id, event, specialist, embed, collections[1])
 
-        raw = _query("SELECT result FROM plan_steps WHERE id=?", step_id)[0]["result"]
-        if raw is None:
-            raw = planner(build_prompt(day, events))
-            _write(("UPDATE plan_steps SET result=? WHERE id=?", (raw, step_id)))
+        raw = None
+        if "plan" in steps:
+            raw = _query("SELECT result FROM plan_steps WHERE id=?", step_id)[0]["result"]
+            if raw is None:
+                raw = planner(build_prompt(day, events, instruction=job_instruction(job_id),
+                                           project=job_project(job_id)))
+                _write(("UPDATE plan_steps SET result=? WHERE id=?", (raw, step_id)))
 
-        forecasts = vendor_forecasts(job_id, day)               # 4. Forecast
-        today = {e["vendor"] for e in events}
-        log += [("forecast", f["answer"]) for f in forecasts if f["vendor"] in today]
+        if "forecast" in steps:                                 # 4. Forecast
+            forecasts = vendor_forecasts(job_id, day)
+            today = {e["vendor"] for e in events}
+            log += [("forecast", f["answer"]) for f in forecasts if f["vendor"] in today]
 
-        accepted, refused = validate(raw, events)               # 6. Act or Ask
-        for p in accepted:
-            ref = f"d{day:02d}:{p['vendor']}"  # fixed by Python, so retries match
-            outcome = propose(job_id, p["action_type"], p["recipient"], p["payload"],
-                              ref, p["sources"], p["review"])
-            log.append(("proposal", f"{p['action_type']} {p['vendor']}: {outcome['status']}"))
+        refused = []
+        if "plan" in steps:                                     # 6. Act or Ask
+            accepted, refused = validate(raw, events)
+            for p in accepted:
+                ref = f"d{day:02d}:{p['vendor']}"  # fixed by Python, so retries match
+                outcome = propose(job_id, p["action_type"], p["recipient"], p["payload"],
+                                  ref, p["sources"], p["review"])
+                log.append(("proposal", f"{p['action_type']} {p['vendor']}: {outcome['status']}"))
         log += [("warning", w) for w in injection_warnings(events)]
         log += [("refused", reason) for reason in refused]
 
-    log += _map_the_chain(job_id, day, embed=embed, vendor_docs=collections[0])
-    log += _watch_clocks(job_id, day)
+    if "chain" in steps:                                        # 3. Map the Chain
+        log += _map_the_chain(job_id, day, embed=embed, vendor_docs=collections[0],
+                              ask="ask" in steps)
+    if "clocks" in steps:                                       # 5. Watch Clocks
+        log += _watch_clocks(job_id, day)
 
     statements = [(
         "INSERT OR IGNORE INTO action_log VALUES (?, ?, ?, ?, ?, ?)",
@@ -289,5 +303,7 @@ def run_job(job_id: str, planner, specialist, embed, transport, on_day=None):
             dispatch_pending(job_id, transport)
             if on_day:
                 on_day(day)
+        if "report" in job_steps(job_id):       # a custom job ends with its answer
+            write_report(job_id, planner)
         _write(("UPDATE jobs SET status='done', updated_at=? WHERE id=? AND status!='done'",
                 (_now(), job_id)))

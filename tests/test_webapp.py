@@ -237,7 +237,8 @@ def test_upload_known_job(authed):
     assert r.status_code == 200
     data = r.json()
     assert data.get("event_id")
-    assert isinstance(data.get("facts"), list)
+    # Rule 3: a document sent to a job through the assistant waits for a person
+    assert data.get("pending_approval") is True and data.get("approval_id")
 
 
 def test_upload_inserts_event(authed, temp_state):

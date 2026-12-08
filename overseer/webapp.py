@@ -36,6 +36,7 @@ from overseer.daily_loop import DAYS, AlreadyRunning, job_lock, process_document
 from overseer.db import get_conn, init_db
 from overseer.mailbox import Mailbox
 from overseer.outbox import dispatch_pending
+from overseer import projects as projects_mod
 from overseer import reader
 from overseer.planner import _load_vendor_db
 from overseer.status import daily_status
@@ -254,14 +255,16 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         import asyncio
         async def endpoint(request):
             body = {}
-            if request.method == "POST":
+            if request.method in ("POST", "PATCH", "DELETE"):
                 if request.headers.get("x-overseer") != "1":
                     return _error("request refused", 403)
-                try:
-                    body = await request.json()
-                    assert isinstance(body, dict)
-                except (ValueError, AssertionError):
-                    return _error("expected a JSON object", 400)
+                raw = await request.body()
+                if raw or request.method != "DELETE":
+                    try:
+                        body = json.loads(raw)
+                        assert isinstance(body, dict)
+                    except (ValueError, AssertionError):
+                        return _error("expected a JSON object", 400)
             if not public and not signed_in(request):
                 return _error("sign in first", 401)
             # Run sync handlers in a thread so the event loop stays alive for
@@ -432,30 +435,33 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return []
         role = sess.get("role")
         if role == "admin":
-            return _rows("SELECT id, name, description, status, created_by, created_at"
+            return _rows("SELECT id, name, description, status, created_by, created_at, manager"
                          " FROM projects WHERE status='active' ORDER BY created_at DESC")
         uid      = sess.get("user_id")
         username = sess.get("username", "")
         if role == "manager":
             # manager sees projects they created AND projects they are a member of
             return _rows(
-                "SELECT DISTINCT p.id, p.name, p.description, p.status, p.created_by, p.created_at"
-                " FROM projects p LEFT JOIN project_members pm ON pm.project_id=p.id"
-                " WHERE p.status='active' AND (p.created_by=? OR pm.user_id=?)"
+                "SELECT DISTINCT p.id, p.name, p.description, p.status, p.created_by, p.created_at,"
+                " p.manager FROM projects p LEFT JOIN project_members pm ON pm.project_id=p.id"
+                " WHERE p.status='active' AND (COALESCE(p.manager, p.created_by)=? OR pm.user_id=?)"
                 " ORDER BY p.created_at DESC", username, uid)
         # junior: only explicitly assigned projects
         if not uid:
             return []
         return _rows(
-            "SELECT p.id, p.name, p.description, p.status, p.created_by, p.created_at"
+            "SELECT p.id, p.name, p.description, p.status, p.created_by, p.created_at, p.manager"
             " FROM projects p JOIN project_members pm ON pm.project_id=p.id"
             " WHERE pm.user_id=? AND p.status='active' ORDER BY p.created_at DESC", uid)
 
     def list_projects(request, body):
         sess = _session(request)
         projects = _user_projects(sess)
-        # attach member list (user ids) to each
+        # attach the manager, member list and document count to each
         for p in projects:
+            p["manager"] = p.get("manager") or p["created_by"]
+            p["can_manage"] = projects_mod.can_manage_project(sess, p["id"])
+            p["documents"] = len(projects_mod.documents(p["id"]))
             p["members"] = _rows(
                 "SELECT pm.user_id, u.username, u.role FROM project_members pm"
                 " LEFT JOIN users u ON u.id=pm.user_id WHERE pm.project_id=?", p["id"])
@@ -466,29 +472,53 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         if not sess:
             return _error("admin or manager only", 403)
         name = str(body.get("name", "")).strip()
-        desc = str(body.get("description", "")).strip()
+        desc = str(body.get("description", "")).strip()[:500]
         if not name or len(name) > 80:
             return _error("project name required (max 80 chars)", 400)
-        pid = str(uuid.uuid4())
+        manager = sess["username"]
+        if sess.get("role") == "admin" and body.get("manager"):
+            manager = str(body["manager"]).strip()
+            if not _rows("SELECT 1 FROM users WHERE username=? AND role='manager'", manager):
+                return _error("the project's manager must be a manager", 400)
+        pid = projects_mod.create_project(name, desc, sess["username"], manager)
+        return _reply({"ok": True, "id": pid, "name": name, "manager": manager})
+
+    def edit_project(request, body):
+        sess = _session(request)
+        pid = request.path_params["pid"]
+        if not projects_mod.can_manage_project(sess, pid):
+            return _error("only the project's manager or an admin can edit it", 403)
+        changes = {}
+        if "name" in body:
+            name = str(body["name"]).strip()
+            if not name or len(name) > 80:
+                return _error("project name required (max 80 chars)", 400)
+            changes["name"] = name
+        if "description" in body:
+            changes["description"] = str(body["description"]).strip()[:500]
+        if "manager" in body:
+            if sess.get("role") != "admin":
+                return _error("only an admin can change a project's manager", 403)
+            manager = str(body["manager"]).strip()
+            if not _rows("SELECT 1 FROM users WHERE username=? AND role='manager'", manager):
+                return _error("the project's manager must be a manager", 400)
+            changes["manager"] = manager
+        if not changes:
+            return _error("nothing to change", 400)
         conn = get_conn()
         with conn:
-            conn.execute(
-                "INSERT INTO projects (id, name, description, status, created_by, created_at)"
-                " VALUES (?, ?, ?, 'active', ?, ?)",
-                (pid, name, desc, sess["username"], datetime.now(timezone.utc).isoformat()))
+            conn.execute("UPDATE projects SET " + ", ".join(f"{k}=?" for k in changes)
+                         + " WHERE id=?", (*changes.values(), pid))
         conn.close()
-        return _reply({"ok": True, "id": pid, "name": name})
+        return _reply({"ok": True})
 
     def delete_project(request, body):
         sess = _require_role(request, "admin", "manager")
         if not sess:
             return _error("admin or manager only", 403)
         pid = request.path_params["pid"]
-        if sess.get("role") == "manager":
-            owned = _rows("SELECT id FROM projects WHERE id=? AND created_by=? AND status='active'",
-                          pid, sess["username"])
-            if not owned:
-                return _error("you can only delete projects you created", 403)
+        if not projects_mod.can_manage_project(sess, pid):
+            return _error("you can only delete projects you manage", 403)
         conn = get_conn()
         with conn:
             conn.execute("DELETE FROM project_members WHERE project_id=?", (pid,))
@@ -504,11 +534,9 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         uid = str(body.get("user_id", "")).strip()
         if not uid:
             return _error("user_id required", 400)
+        if not projects_mod.can_manage_project(sess, pid):
+            return _error("you can only manage members in your own projects", 403)
         if sess.get("role") == "manager":
-            owned = _rows("SELECT id FROM projects WHERE id=? AND created_by=? AND status='active'",
-                          pid, sess["username"])
-            if not owned:
-                return _error("you can only manage members in your own projects", 403)
             from overseer.auth import get_user_by_id as _get_uid
             target = _get_uid(uid)
             if not target or target.get("role") != "junior":
@@ -530,11 +558,8 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return _error("admin or manager only", 403)
         pid = request.path_params["pid"]
         uid = request.path_params["uid"]
-        if sess.get("role") == "manager":
-            owned = _rows("SELECT id FROM projects WHERE id=? AND created_by=? AND status='active'",
-                          pid, sess["username"])
-            if not owned:
-                return _error("you can only manage members in your own projects", 403)
+        if not projects_mod.can_manage_project(sess, pid):
+            return _error("you can only manage members in your own projects", 403)
         conn = get_conn()
         with conn:
             conn.execute("DELETE FROM project_members WHERE project_id=? AND user_id=?", (pid, uid))
@@ -545,14 +570,9 @@ def create_app(password: str, demo: bool = True) -> Starlette:
 
     def jobs(request, body):
         pid = request.query_params.get("project_id", "")
-        if pid:
-            rows = _rows("SELECT id, status, created_at, project_id FROM jobs"
-                         " WHERE project_id=? ORDER BY created_at DESC, id", pid)
-        else:
-            rows = _rows("SELECT id, status, created_at, project_id FROM jobs"
-                         " ORDER BY created_at DESC, id")
+        rows = projects_mod.visible_jobs(_session(request), pid)
         return _reply({"jobs": rows,
-                        "mode": "demo (saved model replies)" if demo else "live models"})
+                        "mode": "local AI · demo jobs replay saved replies" if demo else "local AI (live)"})
 
     def start(request, body):
         sess = _session(request)
@@ -568,33 +588,40 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         if sess and sess.get("role") == "junior":
             return _error("juniors cannot start jobs — ask your manager", 403)
 
-        # Access control: manager can only start jobs in their projects
-        if sess and sess.get("role") == "manager" and project_id:
-            uid = sess.get("user_id", "")
-            mem = _rows("SELECT 1 FROM project_members WHERE project_id=? AND user_id=?",
-                        project_id, uid)
-            if not mem:
-                return _error("you are not a member of this project", 403)
+        # Access control: a project's jobs are started by its manager or an admin
+        if project_id and not projects_mod.can_manage_project(sess, project_id):
+            return _error("only the project's manager or an admin can start its jobs", 403)
 
         # Create the job record first (so project_id is stored before the subprocess starts)
         init_db()
         conn = get_conn()
         with conn:
             conn.execute(
-                "INSERT OR IGNORE INTO jobs (id, name, status, seed, created_at, updated_at, project_id)"
-                " VALUES (?, 'New Job', 'pending', 42, ?, ?, ?)",
+                "INSERT OR IGNORE INTO jobs (id, name, status, seed, created_at, updated_at,"
+                " project_id, created_by) VALUES (?, 'New Job', 'pending', 42, ?, ?, ?, ?)",
                 (name, datetime.now(timezone.utc).isoformat(),
-                 datetime.now(timezone.utc).isoformat(), project_id))
+                 datetime.now(timezone.utc).isoformat(), project_id,
+                 sess.get("username") if sess else None))
         conn.close()
 
+        if not _launch(name, pace, use_demo=demo):
+            return _error("a job is already running", 409)
+        _log_started(sess, name)
+        return _reply({"ok": True})
+
+    def _launch(name: str, pace, use_demo: bool) -> bool:
+        """Start the runner for a job. False if one is already running."""
         with lock:
             if busy():
-                return _error("a job is already running", 409)
+                return False
             command = [sys.executable, "-m", "overseer.main", "--job", name,
-                       "--seed", "42", "--pace", str(pace)] + (["--demo"] if demo else [])
+                       "--seed", "42", "--pace", str(pace)] + (["--demo"] if use_demo else [])
             with open(_log_path(), "w") as log_f:
                 runner.update(job=name, stopped=False, process=subprocess.Popen(
                     command, cwd=ROOT, stdout=log_f, stderr=subprocess.STDOUT))
+        return True
+
+    def _log_started(sess, name: str):
         if sess and sess.get("username"):
             conn = get_conn()
             with conn:
@@ -604,9 +631,10 @@ def create_app(password: str, demo: bool = True) -> Starlette:
                     (str(uuid.uuid4()), name, f"Job started by {sess['username']}",
                      datetime.now(timezone.utc).isoformat()))
             conn.close()
-        return _reply({"ok": True})
 
     def stop(request, body):
+        if not projects_mod.can_manage_job(_session(request), request.path_params["job"]):
+            return _error("only the project's manager or an admin can stop a job", 403)
         with lock:
             if runner["job"] != request.path_params["job"] or not our_process_running():
                 return _error("this job is not running here", 409)
@@ -622,7 +650,14 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             if not day_p.isdigit() or not 1 <= int(day_p) <= DAYS:
                 return _error(f"day must be 1 to {DAYS}", 400)
             day_p = int(day_p)
-        job = _rows("SELECT id, status FROM jobs WHERE id=?", job_id)
+        if not projects_mod.can_view_job(_session(request), job_id):
+            return _error("this job is not assigned to you", 403)
+        job = _rows("SELECT id, status, job_type, project_id, created_by, instruction, brief"
+                    " FROM jobs WHERE id=?", job_id)
+        if job:
+            job[0]["brief"] = json.loads(job[0]["brief"]) if job[0]["brief"] else None
+            job[0]["assignees"] = projects_mod.assignees(job_id)
+            job[0]["can_manage"] = projects_mod.can_manage_job(_session(request), job_id)
         if runner["job"] == job_id and runner["process"] is not None:
             code    = runner["process"].poll()
             running = code is None
@@ -661,6 +696,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             "vendor_info": {k: {"name": v.get("name", k), "email": v.get("email", "")}
                             for k, v in _load_vendor_db().items()},
             "approvals": approvals_list, "sent": sent,
+            "report": projects_mod.job_report(job_id),
             "integrity": {"delivered": len(delivered), "unique": len(set(delivered))},
             "facts": _rows("SELECT vendor, doc_name, field, value, source_text FROM facts"
                            " WHERE job_id=? ORDER BY vendor, doc_name, field, value", job_id),
@@ -675,17 +711,8 @@ def create_app(password: str, demo: bool = True) -> Starlette:
     # ── APPROVALS ────────────────────────────────────────────────────────────
 
     def _can_approve(sess: dict, job_id: str) -> bool:
-        """Check if the session user has approval scope for this job."""
-        role = sess.get("role", "")
-        if role == "admin":
-            return True
-        if role == "manager":
-            # Manager can approve jobs they started
-            rows = _rows(
-                "SELECT id FROM action_log WHERE job_id=? AND action='job_started' AND detail LIKE ?",
-                job_id, f"%by {sess['username']}")
-            return bool(rows)
-        return False   # junior cannot approve
+        """The project's manager or an admin; juniors never."""
+        return projects_mod.can_manage_job(sess, job_id)
 
     def decide(request, body):
         from overseer.auth import users_exist, get_user, check_password as _chk
@@ -723,7 +750,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
 
         # Manager approval scope check
         if sess.get("role") == "manager" and not _can_approve(sess, found[0]["job_id"]):
-            return _error("you can only approve jobs you started", 403)
+            return _error("you can only approve jobs in projects you manage", 403)
 
         approver_label = f"{name.strip()} (web app, user: {sess['username']})"
 
@@ -891,6 +918,163 @@ def create_app(password: str, demo: bool = True) -> Starlette:
 
         return _reply({"ok": True, "pending_approval": True,
                        "approval_id": approval_id, "event_id": event_id})
+
+    # ── PROJECT DOCUMENTS ────────────────────────────────────────────────────
+
+    async def project_upload(request):
+        """The project's manager or an admin adds a vendor document; its text is read now."""
+        import tempfile
+        if request.headers.get("x-overseer") != "1":
+            return _error("request refused", 403)
+        sess = _session(request)
+        if not sess:
+            return _error("sign in first", 401)
+        pid = request.path_params["pid"]
+        if not projects_mod.can_manage_project(sess, pid):
+            return _error("only the project's manager or an admin can add documents", 403)
+        vendor   = request.headers.get("x-upload-vendor", "").strip()
+        filename = Path(request.headers.get("x-upload-filename", "").strip()).name
+        if vendor not in _load_vendor_db():
+            return _error("choose one of the listed vendors", 400)
+        ext = Path(filename).suffix.lower()
+        if not filename or ext not in _ALLOWED_EXTENSIONS:
+            return _error(f"unsupported file type: {ext or '(none)'}", 400)
+        body_bytes = await request.body()
+        if not body_bytes:
+            return _error("the file is empty", 400)
+        if len(body_bytes) > MAX_UPLOAD_BYTES:
+            return _error(f"file too large (limit {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)", 413)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ("upload" + ext)
+            path.write_bytes(body_bytes)
+            try:
+                text = reader.read_text(path)
+            except Exception:
+                return _error(f"could not read {filename}: not a valid {ext[1:]} file", 400)
+            finally:
+                reader._parse.cache_clear()
+        if not text.strip():
+            return _error(f"no text found in {filename}", 400)
+        doc_id = projects_mod.add_document(pid, vendor, filename, text, sess["username"])
+        return _reply({"ok": True, "id": doc_id, "doc_name": filename, "chars": len(text)})
+
+    def project_documents(request, body):
+        pid = request.path_params["pid"]
+        if not projects_mod.can_view_project(_session(request), pid):
+            return _error("you are not on this project", 403)
+        return _reply({"documents": projects_mod.documents(pid)})
+
+    def project_remove_document(request, body):
+        pid = request.path_params["pid"]
+        if not projects_mod.can_manage_project(_session(request), pid):
+            return _error("only the project's manager or an admin can remove documents", 403)
+        conn = get_conn()
+        with conn:
+            conn.execute("DELETE FROM project_documents WHERE id=? AND project_id=?",
+                         (request.path_params["did"], pid))
+        conn.close()
+        return _reply({"ok": True})
+
+    def project_suggestions(request, body):
+        pid = request.path_params["pid"]
+        if not projects_mod.can_view_project(_session(request), pid):
+            return _error("you are not on this project", 403)
+        return _reply(projects_mod.suggest(projects_mod.documents(pid, with_text=True)))
+
+    # ── PROJECT JOBS ─────────────────────────────────────────────────────────
+
+    def agents(request, body):
+        return _reply(projects_mod.agents_status())
+
+    def project_brief(request, body):
+        """The manager's own instruction: the agent plans it and may ask a few questions."""
+        sess = _session(request)
+        pid  = request.path_params["pid"]
+        if not projects_mod.can_manage_project(sess, pid):
+            return _error("only the project's manager or an admin can give jobs", 403)
+        instruction = body.get("instruction")
+        if not isinstance(instruction, str) or not instruction.strip():
+            return _error("tell the agent what to do", 400)
+        if len(instruction) > projects_mod.MAX_INSTRUCTION:
+            return _error(f"keep the instruction under {projects_mod.MAX_INSTRUCTION} characters", 400)
+        instruction = instruction.strip()
+        brief = projects_mod.plan_instruction(
+            instruction, projects_mod.documents(pid, with_text=True))
+        brief_id = projects_mod.save_brief(pid, instruction, brief, sess["username"])
+        return _reply({"brief_id": brief_id, **brief})
+
+    def start_project_job(request, body):
+        """The manager picks a job type and juniors; the agents run it on the local models."""
+        sess = _session(request)
+        pid  = request.path_params["pid"]
+        if not projects_mod.can_manage_project(sess, pid):
+            return _error("only the project's manager or an admin can start its jobs", 403)
+        name, job_type = body.get("name"), body.get("job_type")
+        who = body.get("assignees", [])
+        if not isinstance(name, str) or not JOB_NAME.fullmatch(name):
+            return _error("job name: letters, numbers, - and _ (up to 40)", 400)
+        instruction, brief = None, None
+        if job_type == projects_mod.CUSTOM:
+            brief = projects_mod.get_brief(str(body.get("brief_id", "")), pid)
+            if brief is None:
+                return _error("ask the agent to plan the instruction first", 400)
+            answers = body.get("answers", [])
+            if (not isinstance(answers, list) or len(answers) > projects_mod.MAX_QUESTIONS
+                    or not all(isinstance(a, str) and len(a) <= 500 for a in answers)):
+                return _error("answers must be up to 3 short texts", 400)
+            instruction = brief.pop("instruction")
+            brief["answers"] = [a.strip() for a in answers]
+        elif job_type not in projects_mod.JOB_TYPES:
+            return _error("choose one of the suggested job types", 400)
+        problem = projects_mod.check_assignees(pid, who)
+        if problem:
+            return _error(problem, 400)
+        if not projects_mod.documents(pid):
+            return _error("upload the project's documents first", 400)
+        if _rows("SELECT 1 FROM jobs WHERE id=?", name):
+            return _error("a job with this name already exists", 409)
+        status = projects_mod.agents_status()
+        if not status["ok"]:
+            return _error("the local AI is not ready: missing "
+                          + ", ".join(status["missing"]) + ". Start ollama and pull them.", 503)
+        if busy():
+            return _error("a job is already running", 409)
+        projects_mod.create_job_for_project(pid, name, job_type, who, sess["username"],
+                                            instruction=instruction, brief=brief)
+        if not _launch(name, 0, use_demo=False):     # live: the agents read these documents
+            return _error("a job is already running", 409)
+        _log_started(sess, name)
+        return _reply({"ok": True, "job": name})
+
+    def resume(request, body):
+        """Carry on a stopped job from its last finished day (Rule 6)."""
+        job_id = request.path_params["job"]
+        sess = _session(request)
+        found = _rows("SELECT project_id FROM jobs WHERE id=?", job_id)
+        if not found:
+            return _error("no such job", 404)
+        if not projects_mod.can_manage_job(sess, job_id):
+            return _error("only the project's manager or an admin can resume a job", 403)
+        if found[0]["project_id"] and not projects_mod.agents_status()["ok"]:
+            return _error("the local AI is not ready", 503)
+        # a project's job always uses the live models; others keep the app's mode
+        if not _launch(job_id, 0, use_demo=demo and not found[0]["project_id"]):
+            return _error("a job is already running", 409)
+        return _reply({"ok": True})
+
+    def job_assignees(request, body):
+        sess = _session(request)
+        job_id = request.path_params["job"]
+        if not projects_mod.can_manage_job(sess, job_id):
+            return _error("only the project's manager or an admin can assign juniors", 403)
+        pid = _rows("SELECT project_id FROM jobs WHERE id=?", job_id)[0]["project_id"]
+        who = body.get("assignees", [])
+        problem = projects_mod.check_assignees(pid, who) if pid else \
+            "only a project's jobs can be assigned"
+        if problem:
+            return _error(problem, 400)
+        projects_mod.set_assignees(job_id, who, sess["username"])
+        return _reply({"ok": True})
 
     def list_uploads(request, body):
         """List all uploaded documents for a job with their metadata."""
@@ -1100,6 +1284,16 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         Route("/api/projects",                          api(list_projects),       methods=["GET"]),
         Route("/api/projects",                          api(create_project),      methods=["POST"]),
         Route("/api/projects/{pid}",                    api(delete_project),      methods=["DELETE"]),
+        Route("/api/projects/{pid}",                    api(edit_project),        methods=["PATCH"]),
+        Route("/api/projects/{pid}/documents",          api(project_documents),   methods=["GET"]),
+        Route("/api/projects/{pid}/documents",          project_upload,           methods=["POST"]),
+        Route("/api/projects/{pid}/documents/{did}",    api(project_remove_document), methods=["DELETE"]),
+        Route("/api/projects/{pid}/suggestions",        api(project_suggestions), methods=["GET"]),
+        Route("/api/projects/{pid}/jobs",               api(start_project_job),   methods=["POST"]),
+        Route("/api/projects/{pid}/brief",              api(project_brief),       methods=["POST"]),
+        Route("/api/jobs/{job}/assignees",              api(job_assignees),       methods=["PATCH"]),
+        Route("/api/jobs/{job}/resume",                 api(resume),              methods=["POST"]),
+        Route("/api/agents",                            api(agents),              methods=["GET"]),
         Route("/api/projects/{pid}/members",            api(project_add_member),  methods=["POST"]),
         Route("/api/projects/{pid}/members/{uid}",      api(project_remove_member), methods=["DELETE"]),
 
@@ -1123,6 +1317,17 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         Middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])])
 
 
+def prepare_database():
+    """Create the tables, then the demo accounts. Safe to repeat: existing users are kept."""
+    from overseer.auth import seed_demo_users
+    init_db()
+    seed_demo_users({
+        "admin":   os.getenv("OVERSEER_ADMIN_PASSWORD",   "admin123"),
+        "manager": os.getenv("OVERSEER_MANAGER_PASSWORD", "manager123"),
+        "junior":  os.getenv("OVERSEER_JUNIOR_PASSWORD",  "junior123"),
+    })
+
+
 def main(argv=None):
     import uvicorn
 
@@ -1133,17 +1338,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     password = os.getenv("OVERSEER_APP_PASSWORD") or secrets.token_urlsafe(9)
 
-    # Seed default demo accounts (idempotent — skips existing usernames)
-    try:
-        from overseer.auth import seed_demo_users
-        seed_demo_users({
-            "admin":   os.getenv("OVERSEER_ADMIN_PASSWORD",   "admin123"),
-            "manager": os.getenv("OVERSEER_MANAGER_PASSWORD", "manager123"),
-            "junior":  os.getenv("OVERSEER_JUNIOR_PASSWORD",  "junior123"),
-        })
-        print("Accounts: admin/admin123  manager/manager123  junior/junior123")
-    except Exception as _e:
-        print(f"Warning: could not seed users: {_e}")
+    prepare_database()
+    print("Accounts: admin, manager, junior (passwords from .env, else <role>123)")
 
     print(f"Open      http://127.0.0.1:{args.port}")
     uvicorn.run(create_app(password, demo=not args.live), host="127.0.0.1", port=args.port,

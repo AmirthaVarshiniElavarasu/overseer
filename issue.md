@@ -1,7 +1,7 @@
 # Known issues
 
 Found by code review on 3 December 2026 at commit 0ee3ffe. Issues 1 to 5 are fixed, with
-tests in `tests/test_issues.py`. Issues 6 to 11 are open.
+tests in `tests/test_issues.py`. Issues 6 to 11 and 13 are open.
 Issue 12, found in browser testing, is also fixed.
 "Reproduced" means a script showed the behaviour. "Code reading" means it did not run.
 
@@ -30,8 +30,11 @@ Issue 12, found in browser testing, is also fixed.
 
 ## Gaps (not bugs, but judges may notice)
 
-- The vector database is written to and never searched.
-- Truth Recall is not built, so a changed fact does not reopen a decision.
+- The vector database is searched only by X-Ray (`xray.py`, a semantic pass for sub-suppliers).
+  The Check Facts step finds conflicts in SQLite by vendor and field, not through ChromaDB.
+- Truth Recall is built: a new fact supersedes the old one, reopens decisions that used it and
+  flags stale approvals (`specialists.py` → `truth_recall.reopen_on_supersede`). Conflicts are
+  only found when vendor and field match exactly.
 - Vendor forecasts and shared-supplier risk stay measured against 1 June after energization moves.
 - X-Ray matches supplier names exactly, and would also count "we do not use TEST-SUB-A".
 - `setup.sh` has not been run on a new machine.
