@@ -75,6 +75,9 @@ def wait_http(url: str, seconds: float = 30) -> None:
     raise SystemExit(f"app did not start at {url}")
 
 
+VOICE = {}   # caption text -> seconds of its spoken voice-over, filled by scripts.voice_demo
+
+
 class Recorder:
     """Shows captions and remembers when each one appeared, for the .srt file."""
 
@@ -87,6 +90,7 @@ class Recorder:
             self.cues[-1][1] = now
         self.cues.append([now, None, text])
         self.page.evaluate(CAPTION_JS, text)
+        hold = max(hold, VOICE.get(text, 0) + 0.4)
         if hold:
             self.page.wait_for_timeout(int(hold * 1000))
 
@@ -111,6 +115,51 @@ def scroll(page, selector: str) -> None:
     page.wait_for_timeout(1200)
 
 
+DB_FILE = None     # set by main(): the throwaway database, for attaching the finished job
+
+
+def api(page, method: str, path: str, body=None):
+    return page.evaluate("""async ([m, p, b]) => (await fetch(p, {method: m,
+        headers: {'Content-Type': 'application/json', 'X-Overseer': '1'},
+        body: b === null ? undefined : JSON.stringify(b)})).json()""", [method, path, body])
+
+
+def setup_project(page) -> str:
+    """Project Helix with its six documents and the junior on the team."""
+    pid = api(page, "POST", "/api/projects",
+              {"name": "Project Helix", "description": "500-bed hospital in Pune. Energization 1 June 2027."})
+    pid = next(p["id"] for p in api(page, "GET", "/api/projects")["projects"] if p["name"] == "Project Helix")
+    for f in sorted((ROOT / "data" / "helix").iterdir()):
+        vendor = "TEST-VENDOR-" + f.name.split("_")[1][0]
+        page.evaluate("""async ([pid, v, n, t]) => fetch('/api/projects/' + pid + '/documents', {method: 'POST',
+            headers: {'X-Overseer': '1', 'X-Upload-Vendor': v, 'X-Upload-Filename': n,
+                      'Content-Type': 'text/plain'}, body: t})""", [pid, vendor, f.name, f.read_text()])
+    junior = next(u["id"] for u in api(page, "GET", "/api/users")["users"] if u["username"] == "junior")
+    api(page, "POST", f"/api/projects/{pid}/members", {"user_id": junior})
+    return pid, junior
+
+
+def attach_job(pid: str, junior: str) -> None:
+    """The finished demo job becomes the project's job, assigned to the junior."""
+    import sqlite3
+    conn = sqlite3.connect(DB_FILE)
+    conn.execute("UPDATE jobs SET project_id=?, job_type='full_watch', created_by='manager' WHERE id=?",
+                 (pid, JOB))
+    conn.execute("INSERT OR IGNORE INTO job_assignees VALUES (?, ?, 'manager', datetime('now'))", (JOB, junior))
+    conn.commit()
+    conn.close()
+
+
+def sign_in(page, user: str, password: str) -> None:
+    page.click("#signout")
+    page.wait_for_selector("#login", state="visible")
+    page.type("#username", user, delay=80)
+    page.type("#password", password, delay=60)
+    page.click("#login button[type=submit]")
+    page.wait_for_selector("#app", state="visible")
+    page.wait_for_timeout(1500)
+
+
 def story(page, rec: Recorder, base: str) -> None:
     page.goto(base)
     page.wait_for_selector("#login", state="visible")
@@ -119,6 +168,19 @@ def story(page, rec: Recorder, base: str) -> None:
     page.type("#password", "manager123", delay=60)
     page.click("#login button[type=submit]")
     page.wait_for_selector("#app", state="visible")
+    rec.say("Three roles sign in: an admin with full access, a manager who runs projects, and juniors who follow them.", 1)
+
+    pid, junior = setup_project(page)
+    page.reload()
+    page.wait_for_selector("#app", state="visible")
+    tab(page, "projects")
+    page.wait_for_timeout(1500)
+    rec.say("Everything starts with a project. The manager uploads the vendor documents, and each one is read straight away.", 2)
+    scroll(page, ".pw-section:nth-of-type(2)")
+    rec.say("The manager adds juniors to the team. Juniors can see the jobs they are given, but never change anything.", 1)
+    scroll(page, ".pw-jobs")
+    rec.say("Then the agents suggest what to run: a document check, a delivery forecast, a supplier risk map, or the full project watch.", 2)
+    rec.say("Or the manager picks something else, and asks for any job in plain English. The agent plans it and asks a few questions first.", 2)
 
     # Start the 21-day job and follow it on the overview.
     page.evaluate(f"""async () => fetch('/api/jobs', {{method:'POST',
@@ -168,6 +230,32 @@ def story(page, rec: Recorder, base: str) -> None:
     page.wait_for_timeout(2500)
     rec.say("Approved. Only now does the notice go to the outbox, once.", 4)
     tab(page, "messages")
+    rec.say("The outbox shows every message the agent sent, each one delivered exactly once.", 4)
+    tab(page, "chat")
+    rec.say("The AI assistant answers questions about the live job, in plain language, from the same data.", 2)
+    for q in ("Which deadlines are coming up?", "What is waiting for my approval?", "Give me a status summary"):
+        page.fill(".chat-input", "")
+        page.type(".chat-input", q, delay=45)
+        page.click(".chat-send-btn")
+        page.wait_for_timeout(3500)
+        if q.startswith("Which"):
+            rec.say("Deadlines come from the warranty and quote clauses, worked out by code.", 3)
+        elif q.startswith("What"):
+            rec.say("It knows what waits at the approval gate, but it can never approve anything itself.", 3)
+        else:
+            rec.say("And a one-line status of the whole project, any time you ask.", 3)
+    attach_job(pid, junior)
+    sign_in(page, "junior", "junior123")
+    page.select_option("#job", JOB)
+    tab(page, "overview")
+    rec.say("Now the junior signs in. She sees only the jobs assigned to her, with the same evidence and results.", 3)
+    rec.say("Read only: no new jobs, no stop button, and no approvals tab.", 2)
+    sign_in(page, "admin", "admin123")
+    page.click("#nav-admin")
+    page.wait_for_timeout(1500)
+    rec.say("The admin has full access: every project, and the team itself. Admins create users and set who reports to whom.", 3)
+    tab(page, "projects")
+    rec.say("An admin can step into any project, while a manager is limited to their own.", 2)
     rec.say("Overseer: local models, no API keys, kill-safe, and it never signs for you.", 6)
     rec.say("")
     page.evaluate(END_CARD_JS)
@@ -178,6 +266,8 @@ def main() -> None:
     OUT.mkdir(exist_ok=True)
     state = Path(tempfile.mkdtemp(prefix="overseer-demo-"))
     port = free_port()
+    global DB_FILE
+    DB_FILE = str(state / "o.db")
     env = {**os.environ, "OVERSEER_DB": str(state / "o.db"), "OVERSEER_CHROMA": str(state / "chroma"),
            "OVERSEER_MAILBOX": str(state / "mailbox.db")}
     for k in [k for k in env if k.startswith("OVERSEER_SMTP_")]:

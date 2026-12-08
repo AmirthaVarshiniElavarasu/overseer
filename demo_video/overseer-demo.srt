@@ -1,59 +1,115 @@
 1
-00:00:00,067 --> 00:00:08,490
+00:00:00,073 --> 00:00:08,760
 Construction procurement runs for months. Vendors slip, clauses hide, and emails try to cut corners.
 
 2
-00:00:08,490 --> 00:00:22,208
-Project Helix: a 500-bed hospital, six vendors, 21 simulated days. Overseer reads every document as it arrives.
+00:00:08,760 --> 00:00:18,628
+Three roles sign in: an admin with full access, a manager who runs projects, and juniors who follow them.
 
 3
-00:00:22,208 --> 00:00:27,752
-Day nine. We kill the process, like a crash or a power cut.
+00:00:18,628 --> 00:00:26,919
+Everything starts with a project. The manager uploads the vendor documents, and each one is read straight away.
 
 4
-00:00:27,752 --> 00:00:32,269
-Everything lives in SQLite. Resume continues from the last finished day.
+00:00:26,919 --> 00:00:35,384
+The manager adds juniors to the team. Juniors can see the jobs they are given, but never change anything.
 
 5
-00:00:32,269 --> 00:00:33,818
-Every message has an idempotency key, so nothing is ever sent twice.
+00:00:35,384 --> 00:00:44,595
+Then the agents suggest what to run: a document check, a delivery forecast, a supplier risk map, or the full project watch.
 
 6
-00:00:33,818 --> 00:00:40,821
-Day 21. Energization moved to 13 July, so the generator's storage and warranty clocks were recomputed.
+00:00:44,595 --> 00:00:54,250
+Or the manager picks something else, and asks for any job in plain English. The agent plans it and asks a few questions first.
 
 7
-00:00:40,821 --> 00:00:47,363
-One decision waits at the gate. Nothing irreversible leaves without a person.
+00:00:54,250 --> 00:01:06,524
+Project Helix: a 500-bed hospital, six vendors, 21 simulated days. Overseer reads every document as it arrives.
 
 8
-00:00:47,363 --> 00:00:53,046
-Zero duplicates, even across the kill.
+00:01:06,524 --> 00:01:14,253
+Day nine. We kill the process, like a crash or a power cut.
 
 9
-00:00:53,046 --> 00:01:00,612
-Deadline clocks come straight from the warranty and quote text. Plain date maths, no guessing.
+00:01:14,253 --> 00:01:21,801
+Everything lives in SQLite. Resume continues from the last finished day.
 
 10
-00:01:00,612 --> 00:01:08,368
-X-Ray: two vendors depend on the same controls factory. One disruption slips both orders.
+00:01:21,801 --> 00:01:27,994
+Every message has an idempotency key, so nothing is ever sent twice.
 
 11
-00:01:08,368 --> 00:01:16,716
-Every extracted fact carries the exact sentence it came from. Code checks the sentence is really in the file.
+00:01:27,994 --> 00:01:36,185
+Day 21. Energization moved to 13 July, so the generator's storage and warranty clocks were recomputed.
 
 12
-00:01:16,716 --> 00:01:24,461
-A vendor email tried to approve its own purchase order. Text in a document is data, never an approval.
+00:01:36,185 --> 00:01:42,716
+One decision waits at the gate. Nothing irreversible leaves without a person.
 
 13
-00:01:24,461 --> 00:01:35,509
-The permit: what will be sent, to whom, and why. A person signs with name, password and a typed yes.
+00:01:42,716 --> 00:01:48,399
+Zero duplicates, even across the kill.
 
 14
-00:01:35,509 --> 00:01:40,260
-Approved. Only now does the notice go to the outbox, once.
+00:01:48,399 --> 00:01:55,966
+Deadline clocks come straight from the warranty and quote text. Plain date maths, no guessing.
 
 15
-00:01:40,260 --> 00:01:46,267
+00:01:55,966 --> 00:02:03,691
+X-Ray: two vendors depend on the same controls factory. One disruption slips both orders.
+
+16
+00:02:03,691 --> 00:02:12,070
+Every extracted fact carries the exact sentence it came from. Code checks the sentence is really in the file.
+
+17
+00:02:12,070 --> 00:02:19,802
+A vendor email tried to approve its own purchase order. Text in a document is data, never an approval.
+
+18
+00:02:19,802 --> 00:02:33,136
+The permit: what will be sent, to whom, and why. A person signs with name, password and a typed yes.
+
+19
+00:02:33,136 --> 00:02:38,103
+Approved. Only now does the notice go to the outbox, once.
+
+20
+00:02:38,103 --> 00:02:44,550
+The outbox shows every message the agent sent, each one delivered exactly once.
+
+21
+00:02:44,550 --> 00:02:55,702
+The AI assistant answers questions about the live job, in plain language, from the same data.
+
+22
+00:02:55,702 --> 00:03:05,167
+Deadlines come from the warranty and quote clauses, worked out by code.
+
+23
+00:03:05,167 --> 00:03:14,598
+It knows what waits at the approval gate, but it can never approve anything itself.
+
+24
+00:03:14,598 --> 00:03:22,300
+And a one-line status of the whole project, any time you ask.
+
+25
+00:03:22,300 --> 00:03:29,288
+Now the junior signs in. She sees only the jobs assigned to her, with the same evidence and results.
+
+26
+00:03:29,288 --> 00:03:38,633
+Read only: no new jobs, no stop button, and no approvals tab.
+
+27
+00:03:38,633 --> 00:03:47,700
+The admin has full access: every project, and the team itself. Admins create users and set who reports to whom.
+
+28
+00:03:47,700 --> 00:03:52,648
+An admin can step into any project, while a manager is limited to their own.
+
+29
+00:03:52,648 --> 00:03:58,654
 Overseer: local models, no API keys, kill-safe, and it never signs for you.
