@@ -11,7 +11,10 @@ import sys
 
 from overseer.approvals import pending_approvals, resolve
 from overseer.clocks import live_warnings
+from overseer.daily_loop import AlreadyRunning, job_lock
 from overseer.db import init_db
+from overseer.mailbox import transport
+from overseer.outbox import dispatch_pending
 
 
 def _safe(text: str) -> str:
@@ -60,6 +63,13 @@ def main(argv=None) -> int:
         return 1
     done = resolve(item["id"], args[0] == "approve", getpass.getuser())
     print(f"{args[0]}: done" if done else "Already resolved.")
+    if done and args[0] == "approve":
+        try:
+            with job_lock():
+                dispatch_pending(item["job_id"], transport())
+            print("Sent.")
+        except AlreadyRunning:
+            print("The running job sends it before it stops.")
     return 0 if done else 1
 
 

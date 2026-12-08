@@ -12,6 +12,7 @@ import os
 import smtplib
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
@@ -36,6 +37,10 @@ class Mailbox:
             conn.execute("INSERT INTO delivered VALUES (?, ?, ?)",
                          (key, recipient, json.dumps(payload)))
 
+    def _forget(self, key: str):
+        with closing(self._conn()) as conn, conn:
+            conn.execute("DELETE FROM delivered WHERE key=?", (key,))
+
     def delivered_keys(self) -> list:
         with closing(self._conn()) as conn:
             return [r[0] for r in conn.execute("SELECT key FROM delivered")]
@@ -46,12 +51,18 @@ class SmtpMailbox(Mailbox):
     Extends Mailbox: records every delivery in SQLite (idempotency),
     then also sends a real email via SMTP when OVERSEER_SMTP_HOST is set.
     Recipient may be a comma-separated list; every address receives the email.
-    Falls back silently to Mailbox-only if SMTP is not configured.
+    If the email fails, the record is removed and the error raised, so the
+    outbox keeps the message pending and retries it. Never sending twice wins
+    over always sending: a kill between the record and the email loses it.
     """
 
     def send(self, key: str, recipient: str, payload: dict):
         super().send(key, recipient, payload)   # SQLite first — kill-safe
-        self._smtp(recipient, payload)
+        try:
+            self._smtp(recipient, payload)
+        except Exception:
+            self._forget(key)
+            raise
 
     def _smtp(self, recipient: str, payload: dict):
         host     = os.getenv("OVERSEER_SMTP_HOST", "")
@@ -74,15 +85,18 @@ class SmtpMailbox(Mailbox):
                 "(This is an automated message from Overseer. "
                 "Do not reply — this address is unmonitored.)")
 
-        try:
-            msg = MIMEMultipart()
-            msg["From"]    = from_addr
-            msg["To"]      = ", ".join(addresses)
-            msg["Subject"] = subject
-            msg.attach(MIMEText(body, "plain"))
-            with smtplib.SMTP(host, port, timeout=15) as s:
-                s.starttls()
-                s.login(user, password)
-                s.sendmail(from_addr, addresses, msg.as_string())
-        except Exception:
-            pass  # log to outbox as sent regardless; real email is best-effort
+        msg = MIMEMultipart()
+        msg["From"]    = from_addr
+        msg["To"]      = ", ".join(addresses)
+        msg["Subject"] = subject
+        msg.attach(MIMEText(body, "plain"))
+        with smtplib.SMTP(host, port, timeout=15) as s:
+            s.starttls()
+            s.login(user, password)
+            s.sendmail(from_addr, addresses, msg.as_string())
+
+
+def transport(path=None) -> Mailbox:
+    """The one way to get a sender: real email when OVERSEER_SMTP_HOST is set."""
+    path = path or os.getenv("OVERSEER_MAILBOX", str(Path(__file__).parent.parent / "mailbox.db"))
+    return SmtpMailbox(path) if os.getenv("OVERSEER_SMTP_HOST") else Mailbox(path)

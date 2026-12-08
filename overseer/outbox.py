@@ -98,6 +98,15 @@ def _is_authorised(row: dict) -> bool:
             and request["payload"] == json.loads(row["payload"]))
 
 
+def _log(job_id: str, action: str, detail: str):
+    conn = get_conn()
+    with conn:
+        conn.execute(
+            "INSERT INTO action_log (id, job_id, action, detail, created_at) VALUES (?, ?, ?, ?, ?)",
+            (str(uuid.uuid4()), job_id, action, detail, datetime.now(timezone.utc).isoformat()))
+    conn.close()
+
+
 def _block(row: dict):
     conn = get_conn()
     with conn:
@@ -123,7 +132,11 @@ def dispatch_pending(job_id: str, transport) -> int:
             _block(row)
             continue
         if not transport.was_delivered(key):
-            transport.send(key, row["recipient"], json.loads(row["payload"]))
+            try:
+                transport.send(key, row["recipient"], json.loads(row["payload"]))
+            except Exception as exc:     # stays pending: the next dispatch retries it
+                _log(row["job_id"], "send_failed", f"{row['action_type']} to {row['recipient']}: {exc}")
+                continue
             sent += 1
         mark_sent(key)
     return sent

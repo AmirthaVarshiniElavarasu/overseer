@@ -29,7 +29,7 @@ def main(argv=None):
     from overseer.approvals import pending_approvals
     from overseer.daily_loop import create_job, run_job
     from overseer.db import get_conn, init_db
-    from overseer.mailbox import Mailbox, SmtpMailbox
+    from overseer.mailbox import transport
 
     job_id = args.job or f"helix-{args.seed}"
     init_db()
@@ -47,11 +47,9 @@ def main(argv=None):
         time.sleep(args.pace)
         clock[0] = time.time()
 
-    mailbox_path = os.getenv("OVERSEER_MAILBOX", ROOT / "mailbox.db")
-    Transport = SmtpMailbox if os.getenv("OVERSEER_SMTP_HOST") else Mailbox
     run_job(job_id, lambda p: llm.call_planner(p, json_mode=True),
             lambda p: llm.call_specialist(p, json_mode=True), llm.embed,
-            Transport(mailbox_path), on_day=report)
+            transport(), on_day=report)
     waiting = len(pending_approvals(job_id))
     print(f"Job {job_id} done. {waiting} actions await approval: python -m overseer.approve list")
 

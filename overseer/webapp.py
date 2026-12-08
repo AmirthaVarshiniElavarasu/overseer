@@ -35,7 +35,7 @@ from overseer.approvals import propose, resolve
 from overseer.clocks import live_warnings
 from overseer.daily_loop import DAYS, AlreadyRunning, job_lock, process_document
 from overseer.db import get_conn, init_db
-from overseer.mailbox import Mailbox
+from overseer.mailbox import Mailbox, transport
 from overseer.outbox import dispatch_pending
 from overseer import projects as projects_mod
 from overseer import reader
@@ -186,6 +186,8 @@ MAX_FAILURES = 5            # wrong passwords per account before it locks
 MAX_CLIENT_FAILURES = 50    # per address: high, because local users share 127.0.0.1
 LOCK_SECONDS = 15 * 60
 SESSION_SECONDS = 12 * 3600
+SEND_RETRY_SECONDS = 2      # how often a waiting approval checks if the job runner is done
+SEND_WAIT_SECONDS = 600
 SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'self'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
@@ -849,11 +851,22 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         if decision == "approve":
             try:
                 with job_lock():
-                    dispatch_pending(found[0]["job_id"], Mailbox(_mailbox_path()))
+                    dispatch_pending(found[0]["job_id"], transport(_mailbox_path()))
                 sent_now = True
             except AlreadyRunning:
-                pass
+                # A runner holds the lock; send as soon as it lets go, even after its last day.
+                threading.Thread(target=_send_when_free, args=(found[0]["job_id"],), daemon=True).start()
         return _reply({"ok": True, "sent_now": sent_now})
+
+    def _send_when_free(job_id: str):
+        deadline = time.time() + SEND_WAIT_SECONDS
+        while time.time() < deadline:
+            try:
+                with job_lock():
+                    dispatch_pending(job_id, transport(_mailbox_path()))
+                return
+            except AlreadyRunning:
+                time.sleep(SEND_RETRY_SECONDS)
 
     MAX_UPLOAD_BYTES = 10 * 1024 * 1024
     _ALLOWED_EXTENSIONS = {

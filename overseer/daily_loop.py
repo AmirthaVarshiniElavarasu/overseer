@@ -305,5 +305,6 @@ def run_job(job_id: str, planner, specialist, embed, transport, on_day=None):
                 on_day(day)
         if "report" in job_steps(job_id):       # a custom job ends with its answer
             write_report(job_id, planner)
+        dispatch_pending(job_id, transport)      # approvals given during the last day
         _write(("UPDATE jobs SET status='done', updated_at=? WHERE id=? AND status!='done'",
                 (_now(), job_id)))
