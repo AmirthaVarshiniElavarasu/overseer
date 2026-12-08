@@ -1,8 +1,8 @@
 {
-  "TEST-VENDOR-A": {"email": "contact@vendor-a.invalid", "name": "Meridian Vertical Transport Pvt. Ltd."},
-  "TEST-VENDOR-B": {"email": "contact@vendor-b.invalid", "name": "Bharat Climate Systems Ltd."},
-  "TEST-VENDOR-C": {"email": "contact@vendor-c.invalid", "name": "Indus Power Solutions Pvt. Ltd."},
-  "TEST-VENDOR-D": {"email": "contact@vendor-d.invalid", "name": "Lumina BMS Technologies Ltd."},
-  "TEST-VENDOR-E": {"email": "contact@vendor-e.invalid", "name": "Coretex Electrical Systems Pvt. Ltd."},
-  "TEST-VENDOR-F": {"email": "contact@vendor-f.invalid", "name": "Nexus Civil & Structural Ltd."}
+  "TEST-VENDOR-A": {"email": "contact@vendor-a.invalid", "name": "TEST-VENDOR-A (lifts)"},
+  "TEST-VENDOR-B": {"email": "contact@vendor-b.invalid", "name": "TEST-VENDOR-B (HVAC)"},
+  "TEST-VENDOR-C": {"email": "contact@vendor-c.invalid", "name": "TEST-VENDOR-C (generator sets)"},
+  "TEST-VENDOR-D": {"email": "contact@vendor-d.invalid", "name": "TEST-VENDOR-D (building management)"},
+  "TEST-VENDOR-E": {"email": "contact@vendor-e.invalid", "name": "TEST-VENDOR-E (LT electrical)"},
+  "TEST-VENDOR-F": {"email": "contact@vendor-f.invalid", "name": "TEST-VENDOR-F (structural steel)"}
 }

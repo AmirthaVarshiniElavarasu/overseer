@@ -1,7 +1,7 @@
 TECHNICAL SUBMITTAL
-Lumina BMS Technologies Ltd.
+TEST-VENDOR-D
 Unit 7-B, Electronic City Phase II, Bengaluru – 560 100, Karnataka
-CIN: U72900KA2009PLC048231
+CIN: TEST-CIN
 
 Document Reference  : LBT/HLX/SUB-D/0001/REV-0
 Submitted to        : Project Helix – MEP Procurement Team
@@ -12,7 +12,7 @@ Revision            : 0 – Issued for Approval
 ─────────────────────────────────────────────────────────────────
 1. SCOPE OF WORK
 ─────────────────────────────────────────────────────────────────
-Lumina BMS Technologies Ltd. proposes to design, supply, install, test, and
+TEST-VENDOR-D proposes to design, supply, install, test, and
 commission a fully integrated Building Management System (BMS) for Project Helix,
 covering all five occupied blocks (Inpatient Block A, Inpatient Block B, OPD &
 Diagnostics, Critical Care Wing, and Central Utility Plant).
@@ -39,14 +39,14 @@ Communications backbone: Ethernet CAT-6A, 1 Gbps, with fibre uplinks between flo
 3. MAJOR COMPONENTS AND SUB-SUPPLIERS
 ─────────────────────────────────────────────────────────────────
 SCADA controller hardware and industrial processing units are supplied by
-Bharatiya-Controls, our sole authorised hardware partner for supervisory
+TEST-SUB-A, our sole authorised hardware partner for supervisory
 control systems across the Indian subcontinent.
 
 Field sensors (temperature, humidity, CO2, differential pressure) are sourced
-from Rajputana-Steel, who manufacture sensor housings and manifold assemblies
+from TEST-SUB-C, who manufacture sensor housings and manifold assemblies
 at their Jaipur facility under our OEM agreement.
 
-BACnet field controllers and I/O modules are manufactured in-house by Lumina BMS
+BACnet field controllers and I/O modules are manufactured in-house by TEST-VENDOR-D
 at our Bengaluru plant under ISO 9001:2015 and IEC 62443-2-4 certifications.
 
 ─────────────────────────────────────────────────────────────────
@@ -61,7 +61,7 @@ availability of server hardware from our component suppliers.
 ─────────────────────────────────────────────────────────────────
 5. INTEGRATION INTERFACES
 ─────────────────────────────────────────────────────────────────
-  • HVAC (Bharat Climate Systems): BACnet/IP gateway
+  • HVAC (TEST-VENDOR-B): BACnet/IP gateway
   • Medical gas (third party): Modbus TCP read-only
   • Fire detection: Volt-free contact relay, dry contact
   • Power metering: Modbus RTU via RS-485
@@ -74,5 +74,5 @@ and OTA updates included for 36 months from commissioning.
 
 Submitted by:
 Suresh Iyer, General Manager – Projects & Commissioning
-Lumina BMS Technologies Ltd.
-Email: bms@luminatech.invalid
+TEST-VENDOR-D
+Email: bms@vendor-d.invalid

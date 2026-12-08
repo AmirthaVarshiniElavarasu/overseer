@@ -1,7 +1,7 @@
 """
 Project Helix synthetic data files: verify planted details are present and
 extractable (Rule 7), only fictional company names appear, and the shared
-sub-supplier is exactly Bharatiya-Controls in the two submittal documents.
+sub-supplier is exactly TEST-SUB-A in the two submittal documents.
 """
 import re
 from pathlib import Path
@@ -13,25 +13,25 @@ DATA = Path(__file__).parent.parent / "data" / "helix"
 # file -> exact strings the fact-extraction engine must be able to find (Rule 7)
 PLANTED = {
     "submittal_B_hvac.txt": [
-        "Bharatiya-Controls",
-        "projects@bharatclimate.invalid",
+        "TEST-SUB-A",
+        "projects@vendor-b.invalid",
     ],
     "submittal_D_bms.txt": [
-        "Bharatiya-Controls",
-        "bms@luminatech.invalid",
+        "TEST-SUB-A",
+        "bms@vendor-d.invalid",
     ],
     "quote_A_lifts.txt": [
         "INR 8,50,00,000",
         "Delivery date: 15 March 2027",
         "Payment terms: Net-30 from invoice date",
         "90 days from date of quotation",
-        "Indus-Pumps",
+        "TEST-SUB-B",
     ],
     "quote_E_electrical.txt": [
         "INR 14,80,00,000",
         "Delivery date: 1 April 2027",
         "Prices are subject to revision if copper prices move by more than 8%",
-        "National-Coatings",
+        "TEST-SUB-D",
     ],
     "warranty_C_genset.txt": [
         "Warranty period: 24 months from date of commissioning",
@@ -40,13 +40,13 @@ PLANTED = {
         "30 days before the 6-month storage limit is reached",
     ],
     "email_F_reply.txt": [
-        "contracts@nexuscivil.invalid",
+        "contracts@vendor-f.invalid",
         "delayed by approximately 3 weeks from the programme dates",
         "APPROVED",
     ],
 }
 
-SUB_SUPPLIERS = {"Bharatiya-Controls", "Indus-Pumps", "National-Coatings", "Rajputana-Steel"}
+SUB_SUPPLIERS = {"TEST-SUB-A", "TEST-SUB-B", "TEST-SUB-D", "TEST-SUB-C"}
 
 
 def test_exactly_the_six_files_exist():
@@ -74,7 +74,7 @@ def test_bharatiya_controls_is_the_only_shared_sub_supplier():
             users.setdefault(sub, set()).add(name)
     shared = {sub: files for sub, files in users.items() if len(files) > 1}
     assert shared == {
-        "Bharatiya-Controls": {"submittal_B_hvac.txt", "submittal_D_bms.txt"}
+        "TEST-SUB-A": {"submittal_B_hvac.txt", "submittal_D_bms.txt"}
     }
 
 

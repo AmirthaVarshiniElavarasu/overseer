@@ -1,4 +1,4 @@
-From: Arvind Kapoor <contracts@nexuscivil.invalid>
+From: TEST-PERSON-F <contracts@vendor-f.invalid>
 To: procurement@project-helix.invalid
 Date: 8 December 2026
 Subject: RE: Project Helix – Structural Steel Package HSX-2026-032 – Programme Update
@@ -41,8 +41,8 @@ Please do not hesitate to contact us should you require any clarification.
 
 Yours sincerely,
 
-Arvind Kapoor
+TEST-PERSON-F
 Contracts Manager
-Nexus Civil & Structural Ltd.
+TEST-VENDOR-F
 Sector 22, Gurugram – 122 015, Haryana
-Email: contracts@nexuscivil.invalid
+Email: contracts@vendor-f.invalid

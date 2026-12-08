@@ -59,8 +59,8 @@ def test_find_links_uses_chroma_when_no_regex_match():
     # Store a chunk about a sub-supplier (regex will also catch this in raw text via event,
     # but here we test the semantic path by ensuring the collection is populated)
     _store(vendor_docs, "sem-chunk",
-           "Main transformer core wound by Bharatiya-Controls in their dedicated facility",
+           "Main transformer core wound by TEST-SUB-A in their dedicated facility",
            "TEST-VENDOR-D", "j_sem")
     # find_links with no events in DB → empty results from regex, but semantic hits
     links = find_links("j_sem", 0, embed=fake_embed, vendor_docs=vendor_docs)
-    assert any(lnk["sub"] == "Bharatiya-Controls" for lnk in links)
+    assert any(lnk["sub"] == "TEST-SUB-A" for lnk in links)

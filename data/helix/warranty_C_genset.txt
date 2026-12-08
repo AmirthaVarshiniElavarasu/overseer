@@ -1,7 +1,7 @@
 WARRANTY AND DELIVERY SCHEDULE
-Indus Power Solutions Pvt. Ltd.
+TEST-VENDOR-C
 143-A, SIPCOT Industrial Complex, Hosur – 635 109, Tamil Nadu
-CIN: U40100TN2005PLC055873 | GST: 33AAACI7291K1ZB
+CIN: TEST-CIN | GST: TEST-GSTIN
 
 Document Reference  : IPS/HLX/WDS-C/2026/0019
 Issued to           : Project Helix Procurement Team, Pune
@@ -17,8 +17,8 @@ package HLX-ELEC-DG-01:
 
   • 2 (two) standby diesel generator sets, each 1500 kVA at 0.8 pf (1200 kW),
     415 V, 3-phase, 50 Hz, with automatic mains failure (AMF) control panels
-  • Each set includes: Perkins/KOEL engine (or accepted equivalent),
-    Stamford/Leroy-Somer alternator, day-tank (500 L), base-frame with anti-
+  • Each set includes: TEST-ENGINE engine (or accepted equivalent),
+    TEST-ALTERNATOR alternator, day-tank (500 L), base-frame with anti-
     vibration mounts, exhaust silencers (critical-grade, 25 dBA attenuation),
     battery charger and start batteries
 
@@ -47,7 +47,7 @@ non-critical faults from time of written notification.
 ─────────────────────────────────────────────────────────────────
 This warranty clause is conditional on proper storage before commissioning.
 If the equipment is to be stored for more than 6 months after delivery to site,
-Indus Power Solutions must be notified in writing to arrange the preservation
+TEST-VENDOR-C must be notified in writing to arrange the preservation
 treatment programme.
 
 Failure to notify will void the alternator and engine warranty for degradation
@@ -64,10 +64,10 @@ scheduled services and unlimited breakdown calls during contract hours.
 ─────────────────────────────────────────────────────────────────
 6. AUTHORISED SERVICE PARTNER FOR PUNE REGION
 ─────────────────────────────────────────────────────────────────
-  Vasanth Power Services Pvt. Ltd., Pimpri-Chinchwad, Pune.
-  Service contact: service@vasanthpower.invalid
+  TEST-SERVICE-C, Pimpri-Chinchwad, Pune.
+  Service contact: service@service-c.invalid
 
 Issued by:
 Krishnaswamy Rajan, Manager – Contracts and Warranty
-Indus Power Solutions Pvt. Ltd.
-Email: contracts@induspwr.invalid
+TEST-VENDOR-C
+Email: contracts@vendor-c.invalid

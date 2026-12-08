@@ -1,5 +1,5 @@
 TECHNICAL SUBMITTAL
-Bharat Climate Systems Ltd.
+TEST-VENDOR-B
 Plot 14, MIDC Ambernath, Thane – 421 501, Maharashtra
 Registered Office: 302 Sunrise Chambers, Nariman Point, Mumbai – 400 021
 
@@ -12,7 +12,7 @@ Revision            : 0 – For Review and Approval
 ─────────────────────────────────────────────────────────────────
 1. SCOPE OF SUPPLY
 ─────────────────────────────────────────────────────────────────
-Bharat Climate Systems Ltd. offers to supply, install, test, and commission the
+TEST-VENDOR-B offers to supply, install, test, and commission the
 central chilled-water plant for Project Helix as specified under package
 HLX-MEP-HVAC-01. The package covers:
 
@@ -38,7 +38,7 @@ Noise level (at 1 m)      : ≤ 83 dB(A) in free field
 ─────────────────────────────────────────────────────────────────
 3. MAJOR COMPONENTS AND SUB-SUPPLIERS
 ─────────────────────────────────────────────────────────────────
-Chiller compressor assemblies are manufactured by Bharatiya-Controls under a
+Chiller compressor assemblies are manufactured by TEST-SUB-A under a
 licensed manufacturing agreement for centrifugal compressor cartridges.
 
 Cooling tower fill media and drift eliminators are manufactured in-house at our
@@ -65,12 +65,12 @@ None. This submittal is fully compliant with HLX-MEP-SPEC-HVAC-01 Rev 2.
 ─────────────────────────────────────────────────────────────────
 6. QUALITY AND COMPLIANCE
 ─────────────────────────────────────────────────────────────────
-  • Factory acceptance testing (FAT) will be conducted at Bharat Climate Systems
+  • Factory acceptance testing (FAT) will be conducted at TEST-VENDOR-B
     works in Ambernath. Client and consultant are invited to witness.
   • All equipment carries BEE star rating labels as applicable.
   • Third-party inspection by BVQI or equivalent, at client's cost.
 
 Submitted by:
 Priya Nair, Deputy General Manager – Projects
-Bharat Climate Systems Ltd.
-Email: projects@bharatclimate.invalid
+TEST-VENDOR-B
+Email: projects@vendor-b.invalid

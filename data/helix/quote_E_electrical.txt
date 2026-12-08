@@ -1,7 +1,7 @@
 COMMERCIAL QUOTATION
-Coretex Electrical Systems Pvt. Ltd.
+TEST-VENDOR-E
 Plot C-21, TTC Industrial Area, Mahape, Navi Mumbai – 400 710, Maharashtra
-GST: 27AACCC8172M1ZT | PAN: AACCC8172M
+GST: TEST-GSTIN | PAN: TEST-PAN
 
 Quote Reference  : CES/HLX/Q-2026/0089
 Date: 19 October 2026
@@ -11,7 +11,7 @@ Submitted to     : Project Helix Procurement Team, Pune
 ─────────────────────────────────────────────────────────────────
 1. SCOPE OF SUPPLY AND INSTALLATION
 ─────────────────────────────────────────────────────────────────
-Coretex Electrical Systems Pvt. Ltd. submits this quotation for the design,
+TEST-VENDOR-E submits this quotation for the design,
 supply, installation, testing, and commissioning of LT electrical works for
 Project Helix, 500-bed Tertiary Care Hospital, Pune, covering package
 HLX-ELEC-LT-01 as per tender document revision 3.
@@ -49,11 +49,11 @@ programme. Full installation and testing to be complete by 15 May 2027.
 ─────────────────────────────────────────────────────────────────
 4. SUB-COMPONENTS AND SUPPLY CHAIN
 ─────────────────────────────────────────────────────────────────
-Cable sheathing and anti-corrosion coatings sourced from National-Coatings,
+Cable sheathing and anti-corrosion coatings sourced from TEST-SUB-D,
 our preferred material supplier for cable-protection systems.
 
 Switchboard busbars are fabricated in-house at our Mahape facility.
-Transformers are sourced from our associate company, Coretex Power Pvt. Ltd.
+Transformers are sourced from our associate company, TEST-ASSOC-E
 
 ─────────────────────────────────────────────────────────────────
 5. DEVIATIONS
@@ -68,5 +68,5 @@ None. This quotation is fully compliant with HLX-ELEC-SPEC-LT-03.
 
 Authorised signatory:
 Meera Saxena, Vice President – Commercial
-Coretex Electrical Systems Pvt. Ltd.
-Email: commercial@coretexelec.invalid
+TEST-VENDOR-E
+Email: commercial@vendor-e.invalid

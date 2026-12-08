@@ -52,7 +52,7 @@ def rows(sql):
     return out
 
 
-_SHARED_SUB = "Bharatiya-Controls"   # planted in submittal_B and submittal_D
+_SHARED_SUB = "TEST-SUB-A"   # planted in submittal_B and submittal_D
 
 
 def test_finds_the_planted_link_once_both_documents_have_arrived(temp_state):

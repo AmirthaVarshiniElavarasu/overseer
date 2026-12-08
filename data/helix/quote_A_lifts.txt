@@ -1,7 +1,7 @@
 COMMERCIAL QUOTATION
-Meridian Vertical Transport Pvt. Ltd.
+TEST-VENDOR-A
 Survey No. 112/3, Chakan Industrial Area, Pune – 410 501, Maharashtra
-GST: 27AABCM9341R1ZJ | PAN: AABCM9341R
+GST: TEST-GSTIN | PAN: TEST-PAN
 
 Quote Reference  : MVT/HLX/Q-2026/0041
 Date: 2 October 2026
@@ -11,7 +11,7 @@ Submitted to     : Project Helix Procurement Team, Pune
 ─────────────────────────────────────────────────────────────────
 1. SCOPE OF SUPPLY AND INSTALLATION
 ─────────────────────────────────────────────────────────────────
-Meridian Vertical Transport Pvt. Ltd. is pleased to submit this commercial
+TEST-VENDOR-A is pleased to submit this commercial
 quotation for supply, installation, testing, and commissioning of vertical
 transportation equipment at Project Helix, 500-bed Tertiary Care Hospital, Pune,
 as per tender reference HLX-ELEC-VT-01.
@@ -46,7 +46,7 @@ Commissioning and handover: 10 May 2027.
 ─────────────────────────────────────────────────────────────────
 4. SUB-COMPONENTS AND SUPPLY CHAIN
 ─────────────────────────────────────────────────────────────────
-Drive motors and traction sheave assemblies sourced from Indus-Pumps, our
+Drive motors and traction sheave assemblies sourced from TEST-SUB-B, our
 in-house manufacturing partner under a long-term supply agreement.
 
 Controller boards and safety circuits are manufactured at our Pune plant under
@@ -69,5 +69,5 @@ EN 81-20 and EN 81-50 quality protocols.
 
 Authorised signatory:
 Rahul Khanna, General Manager – Projects
-Meridian Vertical Transport Pvt. Ltd.
-Email: enquiries@meridianvt.invalid
+TEST-VENDOR-A
+Email: enquiries@vendor-a.invalid

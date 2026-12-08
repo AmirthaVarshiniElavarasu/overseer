@@ -14,10 +14,8 @@ from datetime import date, datetime, timezone
 from overseer.db import get_conn
 
 
-# Sub-supplier names that X-Ray and the specialist recognise: the synthetic
-# TEST-SUB-A..Z (Rule 8) plus the Helix scenario's names.
-SUB_PATTERN = os.getenv("OVERSEER_SUB_PATTERN",
-                        r"TEST-SUB-[A-Z]|Bharatiya-Controls|Indus-Pumps|National-Coatings|Rajputana-Steel")
+# Sub-supplier names that X-Ray and the specialist recognise (synthetic, Rule 8).
+SUB_PATTERN = os.getenv("OVERSEER_SUB_PATTERN", r"TEST-SUB-[A-Z]")
 
 
 def _env_date(var: str, default: date) -> date:
@@ -59,8 +57,8 @@ READERS = {
                          "extension_notice_days"),
 }
 # Fields that can appear multiple times for the same vendor (each value is a distinct entity).
-# check_conflict is skipped for these — a second Rajputana-Steel fact is not a conflict with
-# the first Bharatiya-Controls fact; both are valid sub-suppliers.
+# check_conflict is skipped for these — a second TEST-SUB-C fact is not a conflict with
+# the first TEST-SUB-A fact; both are valid sub-suppliers.
 MULTI_VALUE_FIELDS = {"sub_supplier"}
 ROUTES = {"quote": "quote_reader", "submittal": "spec_checker", "email": "email_reader",
           "warranty": "schedule_checker"}

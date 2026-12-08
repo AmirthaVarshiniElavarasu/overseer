@@ -203,7 +203,7 @@ const shortDate = (iso) => {
   return isNaN(d) ? iso : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 };
 
-// "Send a notice to Indus Power Solutions Pvt. Ltd." from a raw approval row.
+// "Send a notice to TEST-VENDOR-C (generator sets)" from a raw approval row.
 function describeApproval(a) {
   const to = (a.payload || {}).recipient || "";
   const code = vendorByEmail(to) || (a.description.match(/TEST-VENDOR-[A-F]/) || [])[0];
@@ -1183,7 +1183,7 @@ function initChatTab() {
   const msgList = el("div", { class: "chat-messages" });
   msgList.append(el("div", { class: "chat-empty" },
     el("p", { class: "chat-empty-title" }, "Ask about this job"),
-    el("p", {}, "Answers come from the job's documents and facts. To write to a vendor, say \u201cemail Meridian about the delivery date\u201d. Drafts go to Approvals before anything is sent.")));
+    el("p", {}, "Answers come from the job's documents and facts. To write to a vendor, say \u201cemail TEST-VENDOR-A about the delivery date\u201d. Drafts go to Approvals before anything is sent.")));
 
   const input   = el("input", { class: "chat-input",
     placeholder: "Ask a question",
