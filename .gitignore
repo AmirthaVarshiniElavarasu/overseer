@@ -29,3 +29,5 @@ demo_video/*.mp4
 .playwright-mcp/
 demo_video/*.wav
 demo_video/film-*.jpg
+demo_video/*.timeline.json
+demo_video/launch-*.jpg

@@ -2,19 +2,39 @@
 
 ## Launch film (use this for the pitch)
 
-An 82-second product film at 1080p and 30 fps, with an original synthesized score. Every frame is drawn from a
-timeline in `scripts/film/film.html`, so each render is identical. The score is written in code, so there are no
-music rights to clear.
+An 84-second film at 1080p and 30 fps, with a voice-over and an original score. It pitches the idea
+in twelve scenes:
+
+1. the promise
+2. the paper flood
+3. the missed clause
+4. the gate drop
+5. the daily read
+6. the shared factory
+7. the moving date
+8. the self-approving email
+9. the permit
+10. crash and resume
+11. the three pillars
+12. the end card
 
 ```bash
-python -m overseer.webapp --port 7799 &                                # any running app with a finished demo job
-python -m scripts.film.capture http://127.0.0.1:7799 admin admin123   # refresh the UI stills in scripts/film/shots/
-python -m scripts.film.render                                          # → demo_video/overseer-launch.mp4 (about 5 min)
-python -m scripts.film.render --stills 12 30 56                        # check single frames first
+pip install kokoro-onnx soundfile scipy playwright && python -m playwright install chromium
+python -m scripts.film.capture http://127.0.0.1:7799 admin admin123   # refresh the UI stills (app must be running)
+python -m scripts.film.launch --stills                                 # one frame per scene, to check first
+python -m scripts.film.launch                                          # → demo_video/overseer-launch.mp4 (about 4 min)
 ```
 
-To change a line of copy or a timing, edit `film.html`. The scene times are in `T`, and the text is in `render()`.
-Hit points in the score are listed in `render.py` `score()`. Move them with the scene they belong to.
+- **Voice:** Kokoro (voice `af_heart`), an open-weight text-to-speech model run locally. Its files
+  (about 350 MB) download once to `~/.cache/overseer-film`. To use your own recording, replace the
+  audio for a line in `voice_lines()`.
+- **Sync:** Whisper times every spoken word. Captions appear on those times, and each scene
+  snaps to whole bars at 100 BPM, so every cut lands on the beat.
+- **Score:** composed in code: intro heartbeat, riser, a drop on "Meet Overseer", a groove
+  (Dm–B♭–F–C), a hard cut for the crash, and a finale. The music ducks under the voice. The mix is
+  mastered to -14 LUFS.
+- **Edit:** to change a line, edit `SCRIPT` in `launch.py`. The timing follows by itself. The pictures for
+  each scene are in `launch.html`.
 
 ## Product walkthrough
 

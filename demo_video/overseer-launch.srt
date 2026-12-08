@@ -1,0 +1,47 @@
+1
+00:00:02,850 --> 00:00:05,219
+Every building runs on promises.
+
+2
+00:00:07,650 --> 00:00:12,174
+Hundreds of vendors. Thousands of pages. Dates that quietly move.
+
+3
+00:00:14,849 --> 00:00:17,880
+Miss one clause, and a hospital opens late.
+
+4
+00:00:20,350 --> 00:00:21,759
+Meet Overseer.
+
+5
+00:00:24,449 --> 00:00:28,803
+It reads every quote, submittal and warranty. Every day, for months.
+
+6
+00:00:31,649 --> 00:00:36,003
+It finds what people miss, like two suppliers that share one factory.
+
+7
+00:00:38,850 --> 00:00:42,499
+When the handover date moves, every deadline moves with it.
+
+8
+00:00:43,649 --> 00:00:46,147
+And when an email tries to approve itself,
+
+9
+00:00:48,450 --> 00:00:52,995
+it stops at the gate. Orders, fees and notices wait for a person.
+
+10
+00:00:55,649 --> 00:01:00,643
+Crash it. Restart it. It picks up where it left off, and never sends anything twice.
+
+11
+00:01:05,250 --> 00:01:09,688
+Local models. No API keys. Every fact, with its source.
+
+12
+00:01:12,450 --> 00:01:16,568
+Overseer. It watches every vendor. It never signs for you.

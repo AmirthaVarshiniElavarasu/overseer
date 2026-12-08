@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Overseer launch film</title>
+<style>
+@font-face { font-family: "Archivo"; font-weight: 400 800; font-stretch: 62% 125%;
+  src: url("../../overseer/fonts/archivo.woff2") format("woff2"); }
+@font-face { font-family: "Source Serif 4"; font-style: italic; font-weight: 400 600;
+  src: url("../../overseer/fonts/source-serif-4-italic.woff2") format("woff2"); }
+:root { --ink: #EDEFEA; --dim: #8E9792; --hivis: #F2C230; --bg: #0F1413; --signal: #E5553C; --line: #2A3330; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+body { font-family: "Archivo", sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+.stage { position: absolute; inset: 0; overflow: hidden; }
+.grid { position: absolute; inset: -40px; opacity: .5;
+  background: linear-gradient(rgba(237,239,234,.05) 1px, transparent 1px) 0 0 / 60px 60px,
+              linear-gradient(90deg, rgba(237,239,234,.05) 1px, transparent 1px) 0 0 / 60px 60px; }
+.glow { position: absolute; inset: 0; background: radial-gradient(ellipse 50% 45% at 50% 55%, rgba(242,194,48,.10), transparent 70%); opacity: 0; }
+.scene { position: absolute; inset: 0; opacity: 0; perspective: 2000px; }
+.scene > svg { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: visible; }
+.pillar svg { display: block; width: 130px; height: 130px; margin-bottom: 40px; }
+#mark { position: absolute; left: 895px; top: 270px; width: 130px; height: 130px; }
+
+/* captions */
+.big { position: absolute; left: 140px; right: 140px; text-align: center; font-stretch: 125%; font-weight: 800;
+  letter-spacing: -.035em; line-height: 1.02; font-size: 108px; }
+.low { position: absolute; left: 0; right: 0; bottom: 92px; text-align: center; font-size: 46px; font-weight: 650;
+  font-stretch: 110%; letter-spacing: -.01em; }
+.low .w, .big .w { display: inline-block; opacity: 0; }
+.hl { color: var(--hivis); }
+
+/* documents */
+.wall { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-style: preserve-3d; }
+.card { position: absolute; width: 220px; height: 290px; margin: -145px 0 0 -110px; background: #F3F3EE; border-radius: 3px;
+  padding: 22px 20px; box-shadow: 0 30px 60px -20px rgba(0,0,0,.8); }
+.card i { display: block; height: 7px; background: #C9CDC6; border-radius: 2px; margin-bottom: 10px; }
+.card b { display: block; font: 700 22px "Archivo"; color: #1D2321; margin: 14px 0 12px; font-variant-numeric: tabular-nums; }
+.doc { position: absolute; left: 50%; top: 52%; width: 1100px; padding: 56px 64px; background: #F3F3EE; color: #2A322F;
+  border-radius: 4px; box-shadow: 0 60px 140px -30px rgba(0,0,0,.9); }
+.doc h4 { font: 700 18px "Archivo"; color: #6D7672; margin-bottom: 22px; letter-spacing: .02em; }
+.doc p { font: italic 34px/1.5 "Source Serif 4", serif; }
+.doc mark { color: inherit; background: linear-gradient(transparent 6%, rgba(229,85,60,var(--m,0)) 6%, rgba(229,85,60,var(--m,0)) 94%, transparent 94%); }
+.chip { position: absolute; font-weight: 750; font-size: 44px; font-stretch: 112%; padding: 14px 26px; border-radius: 8px; }
+
+/* title */
+.boom { position: absolute; left: 400px; top: 280px; width: 1120px; height: 70px; transform-origin: 18px 35px;
+  background: repeating-linear-gradient(-45deg, var(--hivis) 0 38px, #0F1413 38px 76px); border: 4px solid var(--hivis); border-radius: 8px; }
+.post { position: absolute; left: 380px; top: 280px; width: 36px; height: 200px; background: var(--ink); border-radius: 4px; }
+.name { position: absolute; left: 0; right: 0; top: 560px; text-align: center; font-size: 220px; font-weight: 800;
+  font-stretch: 125%; letter-spacing: -.055em; }
+.flash { position: absolute; inset: 0; background: #fff; opacity: 0; mix-blend-mode: screen; }
+
+/* product */
+.label { font: 700 26px "Archivo"; fill: var(--ink); font-stretch: 110%; }
+.small { font: 600 20px "Archivo"; fill: var(--dim); }
+.shot { position: absolute; border-radius: 12px; overflow: hidden; box-shadow: 0 80px 160px -40px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.06); }
+.shot img { display: block; width: 100%; }
+.email { position: absolute; left: 50%; top: 46%; width: 1180px; background: #F3F3EE; color: #2A322F; border-radius: 10px;
+  overflow: hidden; box-shadow: 0 60px 140px -30px rgba(0,0,0,.9); }
+.email .bar { height: 54px; background: #DCDFD8; display: flex; align-items: center; gap: 10px; padding: 0 22px; }
+.email .bar span { width: 14px; height: 14px; border-radius: 50%; background: #B8BDB5; }
+.email .hd { padding: 26px 48px 0; font: 600 24px "Archivo"; color: #59625E; line-height: 1.7; }
+.email .bd { padding: 18px 48px 44px; font: 30px/1.55 "Archivo"; color: #2A322F; min-height: 220px; }
+.email mark { color: inherit; background: rgba(229,85,60,var(--m,0)); padding: 0 3px; }
+.stamp { position: absolute; left: 50%; top: 60%; padding: 22px 40px 22px 70px; background: #0F1413; color: var(--hivis);
+  font: 800 52px "Archivo"; font-stretch: 118%; border: 4px solid var(--hivis); border-radius: 8px; white-space: nowrap; overflow: hidden; }
+.stamp::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 40px;
+  background: repeating-linear-gradient(-45deg, var(--hivis) 0 12px, #0F1413 12px 24px); }
+.slice { position: absolute; left: 0; right: 0; overflow: hidden; }
+.term { position: absolute; left: 0; right: 0; top: 470px; text-align: center; font: 600 54px ui-monospace, Menlo, monospace; color: var(--signal); }
+.stats { position: absolute; left: 0; right: 0; top: 330px; display: flex; justify-content: center; gap: 140px; }
+.stat { text-align: center; }
+.stat .n { font-size: 200px; font-weight: 800; font-stretch: 125%; letter-spacing: -.05em; line-height: 1; font-variant-numeric: tabular-nums; }
+.stat .u { font-size: 40px; font-weight: 600; color: var(--dim); margin-top: 8px; }
+.pillar { position: absolute; top: 300px; width: 500px; height: 480px; padding: 48px 44px; border: 2px solid var(--line);
+  background: rgba(237,239,234,.03); border-radius: 14px; }
+.pillar .ic { height: 130px; margin-bottom: 40px; }
+.pillar .t { font-size: 58px; font-weight: 800; font-stretch: 118%; letter-spacing: -.03em; line-height: 1.04; }
+.end-name { position: absolute; left: 0; right: 0; top: 440px; text-align: center; font-size: 150px; font-weight: 800; font-stretch: 125%; letter-spacing: -.05em; }
+.end-line { position: absolute; left: 0; right: 0; top: 640px; text-align: center; font-size: 50px; font-weight: 650; font-stretch: 110%; }
+.end-small { position: absolute; left: 0; right: 0; top: 930px; text-align: center; font-size: 24px; color: var(--dim); }
+.tape { position: absolute; left: 50%; top: 760px; height: 16px; transform: translateX(-50%);
+  background: repeating-linear-gradient(-45deg, var(--hivis) 0 13px, #0F1413 13px 26px); }
+.vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 80% 75% at 50% 50%, transparent 55%, rgba(0,0,0,.6) 100%); }
+.bars { position: absolute; left: 0; right: 0; background: #000; z-index: 20; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="grid" id="grid"></div>
+  <div class="glow" id="glow"></div>
+
+  <div class="scene" id="open"><svg id="sky"></svg><div class="big" id="openCap" style="top: 210px"></div></div>
+  <div class="scene" id="swarm"><div class="wall" id="wall"></div><div class="big" id="swarmCap" style="top: 450px; text-shadow: 0 10px 60px #000, 0 0 30px #000"></div></div>
+  <div class="scene" id="risk">
+    <div class="doc" id="riskDoc"><h4>WARRANTY CERTIFICATE · GENERATOR SETS</h4>
+      <p>This warranty clause is conditional on proper storage before commissioning. <mark>Written notice for a storage extension must be submitted at least 30 days before the 6-month storage limit is reached.</mark></p></div>
+    <div class="big" id="riskCap" style="top: 90px; font-size: 76px"></div>
+    <svg id="riskSvg"></svg>
+  </div>
+  <div class="scene" id="title"><div class="post"></div><div class="boom" id="boom"></div><div class="name" id="name">Overseer</div><div class="flash" id="flash"></div></div>
+  <div class="scene" id="reads"><svg id="pipe"></svg><div class="low" id="readsCap"></div></div>
+  <div class="scene" id="network"><svg id="net"></svg><div class="low" id="networkCap"></div></div>
+  <div class="scene" id="timeline"><svg id="tl"></svg><div class="low" id="timelineCap"></div></div>
+  <div class="scene" id="email">
+    <div class="email" id="mail"><div class="bar"><span></span><span></span><span></span></div>
+      <div class="hd">From: TEST-PERSON-F, TEST-VENDOR-F<br>Subject: Structural steel, variation order</div>
+      <div class="bd" id="mailBody"></div></div>
+    <div class="stamp" id="stamp">Held for a person</div>
+    <div class="low" id="emailCap"></div>
+  </div>
+  <div class="scene" id="gate"><div class="shot" id="permit" style="left: 50%; top: 44%; width: 1440px"><img src="shots/permit.png" alt=""></div><div class="low" id="gateCap"></div></div>
+  <div class="scene" id="crash">
+    <div id="crashShot"></div>
+    <div class="term" id="term">process killed (SIGKILL)</div>
+    <div class="stats" id="stats"><div class="stat"><div class="n" id="kills">0</div><div class="u">forced crashes</div></div>
+      <div class="stat"><div class="n hl">0</div><div class="u">messages sent twice</div></div></div>
+    <div class="low" id="crashCap"></div>
+  </div>
+  <div class="scene" id="pillars"><div id="pillarBox"></div></div>
+  <div class="scene" id="end">
+    <svg viewBox="0 0 24 24" id="mark"><defs><pattern id="hz" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2.5" height="5" fill="#F2C230"/><rect x="2.5" width="2.5" height="5" fill="#0F1413"/></pattern></defs><rect x="3" y="4" width="3" height="17" rx="1" fill="#EDEFEA"/><rect x="5" y="8" width="16" height="4.5" rx="1" fill="url(#hz)" stroke="#F2C230" stroke-width=".8"/><rect x="18" y="12.5" width="2" height="8.5" rx=".8" fill="#8E9792"/></svg>
+    <div class="end-name" id="endName">Overseer</div>
+    <div class="end-line" id="endCap"></div>
+    <div class="tape" id="tape"></div>
+    <div class="end-small">Runs on local models. Built for the Kaya AI Grand Challenge 2026. All data shown is synthetic.</div>
+  </div>
+
+  <div class="vignette"></div>
+  <div class="bars" id="barTop" style="top: 0"></div>
+  <div class="bars" id="barBot" style="bottom: 0"></div>
+</div>
+
+<script>
+"use strict";
+// Every frame is a pure function of t; setTimeline() gives the scene times from the voice-over.
+const $ = (id) => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, k) => a + (b - a) * k;
+const span = (t, a, b) => clamp((t - a) / (b - a));
+const ease = (k) => 1 - Math.pow(1 - clamp(k), 3);
+const inOut = (k) => { k = clamp(k); return k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; };
+const back = (k) => { k = clamp(k); const c = 1.6; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };
+let rand = 1;
+const rnd = () => (rand = (rand * 16807) % 2147483647) / 2147483647;
+function sv(tag, attrs, parent) {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (parent) parent.append(n);
+  return n;
+}
+
+let TL, S = {};
+
+// ── Build every scene once ───────────────────────────────────────────────────
+function setTimeline(tl) {
+  TL = tl;
+  tl.scenes.forEach((s) => (S[s.id] = s));
+  for (const s of tl.scenes) {
+    const cap = $(s.id + "Cap");
+    let ws = s.words;
+    if (s.id === "end") {                     // the name is on screen; the caption starts after it
+      ws = ws.filter((w) => !/^overseer/i.test(w.w)).map((w, i) => i ? w : { ...w, w: w.w[0].toUpperCase() + w.w.slice(1) });
+    }
+    if (cap) cap.replaceChildren(...ws.flatMap((w, i) => {
+      const span = document.createElement("span");
+      span.className = "w"; span.textContent = w.w; span.dataset.s = w.s;
+      if (/factory|gate|person|twice|vendor|signs|promises|late/i.test(w.w)) span.classList.add("hl");
+      return i ? [document.createTextNode(" "), span] : [span];
+    }));
+  }
+  buildSkyline(); buildWall(); buildRisk(); buildPipe(); buildNet(); buildTimeline(); buildCrash(); buildPillars();
+}
+
+function buildSkyline() {
+  const g = $("sky");
+  const blocks = [[260, 700, 260, 160], [520, 560, 360, 300], [880, 420, 220, 440], [1100, 600, 300, 260], [1400, 680, 240, 180]];
+  const paths = [];
+  for (const [x, y, w, h] of blocks) {
+    paths.push(`M${x} 860 V${y} H${x + w} V860`);
+    for (let r = y + 40; r < 840; r += 54) paths.push(`M${x + 24} ${r} H${x + w - 24}`);
+  }
+  paths.push("M1030 420 V230 M960 250 H1260 M1240 250 V330 M1030 250 L1180 250");   // crane
+  paths.push("M1180 640 h56 M1208 612 v56");                                          // the hospital cross
+  paths.push("M120 860 H1800");
+  paths.forEach((d, i) => sv("path", { d, fill: "none", stroke: i === paths.length - 1 ? "#F2C230" : "#EDEFEA",
+    "stroke-width": i === paths.length - 1 ? 4 : 2.5, "stroke-linecap": "round", opacity: i === paths.length - 1 ? 1 : .8 }, g));
+  [...g.children].forEach((p) => (p.dataset.len = p.getTotalLength()));
+}
+
+function buildWall() {
+  rand = 11;
+  const wall = $("wall");
+  const dates = ["15 Mar 2027", "1 Apr 2027", "20 Jan 2027", "16 May 2027", "15 Jun 2027", "2 Oct 2026", "31 Dec 2026"];
+  for (let i = 0; i < 70; i++) {
+    const c = document.createElement("div");
+    c.className = "card";
+    const x = (rnd() - .5) * 2600, y = (rnd() - .5) * 1500, z = -rnd() * 2600;
+    c.dataset.pos = JSON.stringify([x, y, z, (rnd() - .5) * 30]);
+    c.dataset.d = i;
+    const lines = () => Array.from({ length: 3 }, () => { const l = document.createElement("i"); l.style.width = (50 + rnd() * 50) + "%"; return l; });
+    const b = document.createElement("b"); b.textContent = dates[i % dates.length];
+    c.append(...lines(), b, ...lines());
+    wall.append(c);
+  }
+}
+
+function buildRisk() {
+  const g = $("riskSvg");
+  sv("text", { x: 960, y: 930, "text-anchor": "middle", class: "label", id: "openDate", style: "font-size: 54px" }, g).textContent = "Opening 1 June 2027";
+  sv("line", { x1: 700, y1: 912, x2: 700, y2: 912, stroke: "#E5553C", "stroke-width": 7, id: "strike" }, g);
+  sv("text", { x: 960, y: 1010, "text-anchor": "middle", class: "label", id: "newDate", fill: "#E5553C", style: "font-size: 54px; fill: #E5553C" }, g).textContent = "Now 13 July 2027";
+}
+
+const STEPS = ["Read", "Check facts", "Map suppliers", "Forecast", "Watch clocks", "Ask a person"];
+function buildPipe() {
+  const g = $("pipe");
+  sv("path", { id: "pipePath", d: "M160 520 C 460 300, 660 740, 960 520 S 1460 300, 1760 520", fill: "none", stroke: "#2A3330", "stroke-width": 6 }, g);
+  sv("path", { id: "pipeLit", d: "M160 520 C 460 300, 660 740, 960 520 S 1460 300, 1760 520", fill: "none", stroke: "#F2C230", "stroke-width": 6, "stroke-linecap": "round" }, g);
+  const path = $("pipePath"), L = path.getTotalLength();
+  STEPS.forEach((name, i) => {
+    const p = path.getPointAtLength(L * (i + .5) / STEPS.length);
+    const at = sv("g", { transform: `translate(${p.x} ${p.y})` }, g);
+    const grp = sv("g", { id: "step" + i }, at);
+    sv("circle", { r: 46, fill: "#0F1413", stroke: "#2A3330", "stroke-width": 5, class: "ring" }, grp);
+    sv("circle", { r: 16, fill: "#2A3330", class: "dot" }, grp);
+    sv("text", { y: i % 2 ? 96 : -76, "text-anchor": "middle", class: "label" }, at).textContent = name;
+  });
+  for (let k = 0; k < 4; k++) sv("rect", { id: "pkt" + k, width: 34, height: 44, rx: 4, fill: "#EDEFEA" }, g);
+  sv("text", { x: 1760, y: 170, "text-anchor": "end", class: "label", id: "day", style: "font-size: 64px; font-variant-numeric: tabular-nums" }, g);
+  sv("text", { x: 1760, y: 214, "text-anchor": "end", class: "small" }, g).textContent = "of 21 days, unattended";
+}
+
+const VENDORS = ["TEST-VENDOR-A", "TEST-VENDOR-B", "TEST-VENDOR-C", "TEST-VENDOR-D", "TEST-VENDOR-E", "TEST-VENDOR-F"];
+const SUBS = ["TEST-SUB-B", "TEST-SUB-A", "TEST-SUB-C", "TEST-SUB-D"];
+const EDGES = [[0, 0], [4, 3], [3, 2], [1, 1], [3, 1]];                 // the last two meet at TEST-SUB-A
+function buildNet() {
+  const g = $("net");
+  const vy = (i) => 190 + i * 118, sy = (i) => 280 + i * 150;
+  EDGES.forEach(([v, s], i) => {
+    const shared = s === 1;
+    sv("path", { id: "edge" + i, d: `M520 ${vy(v)} C 820 ${vy(v)}, 960 ${sy(s)}, 1220 ${sy(s)}`, fill: "none",
+      stroke: shared ? "#F2C230" : "#56605C", "stroke-width": shared ? 6 : 3 }, g);
+  });
+  VENDORS.forEach((v, i) => {
+    sv("rect", { x: 160, y: vy(i) - 34, width: 360, height: 68, rx: 10, fill: "#161D1B", stroke: "#2A3330", "stroke-width": 2, class: "vn", "data-i": i }, g);
+    sv("text", { x: 340, y: vy(i) + 9, "text-anchor": "middle", class: "label", style: "font-size: 24px" }, g).textContent = v;
+  });
+  SUBS.forEach((s, i) => {
+    if (i === 1) sv("circle", { id: "ring", cx: 1370, cy: sy(i), r: 60, fill: "none", stroke: "#E5553C", "stroke-width": 4 }, g);
+    sv("rect", { x: 1220, y: sy(i) - 34, width: 300, height: 68, rx: 34, fill: i === 1 ? "#2B1410" : "#161D1B",
+      stroke: i === 1 ? "#E5553C" : "#2A3330", "stroke-width": i === 1 ? 4 : 2, id: "sub" + i }, g);
+    sv("text", { x: 1370, y: sy(i) + 9, "text-anchor": "middle", class: "label", style: "font-size: 24px" }, g).textContent = s;
+  });
+  sv("text", { x: 1550, y: sy(1) + 10, class: "label", id: "netNote", style: "fill: #E5553C; font-size: 26px" }, g).textContent = "One factory, two orders";
+  [...g.querySelectorAll("path")].forEach((p) => (p.dataset.len = p.getTotalLength()));
+}
+
+const X0 = 200, X1 = 1720, D0 = Date.UTC(2026, 11, 1), D1 = Date.UTC(2027, 8, 1);
+const xOf = (y, m, d) => X0 + (Date.UTC(y, m - 1, d) - D0) / (D1 - D0) * (X1 - X0);
+function buildTimeline() {
+  const g = $("tl");
+  sv("line", { x1: X0, y1: 560, x2: X1, y2: 560, stroke: "#56605C", "stroke-width": 3 }, g);
+  const months = ["Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep"];
+  months.forEach((m, i) => {
+    const x = xOf(i ? 2027 : 2026, i ? i : 12, 1);
+    sv("line", { x1: x, y1: 548, x2: x, y2: 572, stroke: "#56605C", "stroke-width": 3 }, g);
+    sv("text", { x, y: 612, "text-anchor": "middle", class: "small" }, g).textContent = m;
+  });
+  const pin = (id, label, color, up, side, depth) => {
+    const grp = sv("g", { id }, g);
+    sv("line", { x1: 0, y1: 560, x2: 0, y2: up ? 300 : depth, stroke: color, "stroke-width": 5 }, grp);
+    sv("circle", { cx: 0, cy: 560, r: 13, fill: color }, grp);
+    sv("text", { x: side === "end" ? -14 : 14, y: up ? 290 : depth + 40, "text-anchor": side, class: "label", style: `fill: ${color}` }, grp).textContent = label;
+    return grp;
+  };
+  pin("pinStore", "Storage limit, 15 June", "#56605C", false, "start", 820);
+  pin("pinNotice", "Extension notice due, 16 May", "#56605C", false, "end", 740);
+  pin("pinHand", "Handover", "#F2C230", true, "start", 0);
+}
+
+function buildCrash() {
+  const box = $("crashShot");
+  for (let i = 0; i < 8; i++) {
+    const s = document.createElement("div");
+    s.className = "slice";
+    s.style.top = (i * 135) + "px"; s.style.height = "135px";
+    const img = document.createElement("img");
+    img.src = "shots/overview.png"; img.style.cssText = `display:block;width:1920px;margin-top:${-i * 135}px`;
+    s.append(img); box.append(s);
+  }
+}
+
+function buildPillars() {
+  const items = [
+    ["Local models", '<svg viewBox="0 0 100 100" class="ic"><rect x="22" y="22" width="56" height="56" rx="8" fill="none" stroke="#F2C230" stroke-width="6"/><rect x="38" y="38" width="24" height="24" fill="#F2C230"/><path d="M34 10v12M50 10v12M66 10v12M34 78v12M50 78v12M66 78v12M10 34h12M10 50h12M10 66h12M78 34h12M78 50h12M78 66h12" stroke="#EDEFEA" stroke-width="5"/></svg>'],
+    ["No API keys", '<svg viewBox="0 0 100 100" class="ic"><circle cx="32" cy="50" r="18" fill="none" stroke="#EDEFEA" stroke-width="6"/><path d="M50 50h40M78 50v16M66 50v12" stroke="#EDEFEA" stroke-width="6"/><path d="M12 88 88 12" stroke="#E5553C" stroke-width="8" stroke-linecap="round"/></svg>'],
+    ["Every fact, with its source", '<svg viewBox="0 0 100 100" class="ic"><path d="M14 30c0-10 8-16 18-16v10c-5 0-8 3-8 8h8v22H14zM54 30c0-10 8-16 18-16v10c-5 0-8 3-8 8h8v22H54z" fill="#F2C230"/><path d="M14 72h72M14 86h50" stroke="#EDEFEA" stroke-width="6"/></svg>'],
+  ];
+  $("pillarBox").replaceChildren(...items.map(([t, icon], i) => {
+    const p = document.createElement("div");
+    p.className = "pillar"; p.id = "pil" + i; p.style.left = (150 + i * 560) + "px";
+    p.innerHTML = icon + `<div class="t">${t}</div>`;          // fixed markup written here, no outside text
+    return p;
+  }));
+}
+
+// ── Per-frame helpers ────────────────────────────────────────────────────────
+function words(id, T) {
+  const el = $(id); if (!el) return;
+  for (const w of el.querySelectorAll(".w")) {
+    const k = ease(span(T, +w.dataset.s - .08, +w.dataset.s + .22));
+    w.style.opacity = k;
+    w.style.transform = `translateY(${lerp(24, 0, k)}px)`;
+    w.style.filter = `blur(${lerp(6, 0, k)}px)`;
+  }
+}
+// Only the sentence being spoken, for scenes that cut phrase to phrase.
+function phrases(id, T) {
+  const el = $(id), ws = [...el.querySelectorAll(".w")];
+  let group = 0; const groups = ws.map((w) => { const g = group; if (/[.,]$/.test(w.textContent)) group++; return g; });
+  const active = groups[Math.max(0, ws.findLastIndex((w) => T >= +w.dataset.s - .08))];
+  ws.forEach((w, i) => { w.style.display = groups[i] === active ? "inline-block" : "none"; });
+  words(id, T);
+}
+function sceneAlpha(s, T, fi = .25, fo = .25) {
+  return Math.min(ease(span(T, s.start, s.start + fi)), 1 - ease(span(T, s.end - fo, s.end)));
+}
+function drawPaths(svgEl, k, stagger = .6) {
+  const ps = [...svgEl.querySelectorAll("path")];
+  ps.forEach((p, i) => {
+    const a = (i / ps.length) * stagger, local = span(k, a, a + (1 - stagger));
+    const L = +p.dataset.len || p.getTotalLength();
+    p.style.strokeDasharray = L; p.style.strokeDashoffset = L * (1 - ease(local));
+  });
+}
+
+// ── Render ───────────────────────────────────────────────────────────────────
+function render(T, frame) {
+  const drop = S.title.start, cut = S.crash.start, end = S.end.start, beat = TL.beat;
+  const groove = (T >= drop && T < cut) || (T >= cut + TL.bar && T < end + 2 * TL.bar);
+  const pulse = groove ? Math.exp(-((T - drop) % beat) * 7) : 0;
+  $("grid").style.opacity = .35 + .25 * pulse;
+  $("grid").style.transform = `translateY(${(T * 14) % 60}px)`;
+  $("glow").style.opacity = groove ? .35 + .4 * pulse : 0;
+  const bar = lerp(120, 0, inOut(span(T, 0, 2.2))) + lerp(0, 120, inOut(span(T, TL.duration - 2, TL.duration)));
+  $("barTop").style.height = $("barBot").style.height = bar + "px";
+
+  for (const s of TL.scenes) $(s.id).style.opacity = T >= s.start - .3 && T < s.end + .3 ? sceneAlpha(s, T) : 0;
+
+  // open: the skyline draws itself
+  let s = S.open, k = span(T, s.start, s.voEnd + .6);
+  drawPaths($("sky"), k, .7);
+  $("sky").style.transform = `scale(${lerp(1.08, 1, inOut(span(T, s.start, s.end)))})`;
+  words("openCap", T);
+
+  // swarm: a wall of documents rushes at the camera, their dates flickering
+  s = S.swarm; k = span(T, s.start, s.end);
+  const z = lerp(-200, 2300, inOut(k));
+  for (const c of $("wall").children) {
+    const [x, y, cz, r] = JSON.parse(c.dataset.pos);
+    const zz = cz + z;
+    c.style.transform = `translate3d(${x}px, ${y}px, ${zz}px) rotateY(${r}deg)`;
+    c.style.opacity = clamp((zz + 2600) / 900) * clamp((1600 - zz) / 400);
+    const b = c.querySelector("b");
+    const flick = Math.floor((T - s.start) / (beat / 2)) + +c.dataset.d;
+    b.style.color = flick % 7 === 0 && T > s.vo + 2.5 ? "#E5553C" : "#1D2321";
+  }
+  $("wall").style.transform = `rotateX(${lerp(8, -4, k)}deg)`;
+  phrases("swarmCap", T);
+
+  // risk: one clause turns red; the opening date is struck and moves
+  s = S.risk; k = span(T, s.start, s.end);
+  $("riskDoc").style.transform = `translate(-50%, -50%) scale(${lerp(.94, 1.02, inOut(k))}) rotate(${lerp(-1.5, 0, k)}deg)`;
+  $("riskDoc").style.setProperty("--m", ease(span(T, s.vo, s.vo + .8)) * .9);
+  words("riskCap", T);
+  const half = (s.vo + s.voEnd) / 2;
+  $("strike").setAttribute("x2", lerp(700, 1220, ease(span(T, half, half + .5))));
+  $("openDate").style.opacity = ease(span(T, s.start + .2, s.start + .7));
+  $("newDate").style.opacity = ease(span(T, half + .4, half + .9));
+  $("newDate").setAttribute("y", lerp(1040, 1010, ease(span(T, half + .4, half + .9))));
+
+  // title: the gate swings down on the drop, the name rises behind it
+  s = S.title;
+  const swing = inOut(span(T, s.start - .55, s.start));
+  const settle = Math.sin(span(T, s.start, s.start + .9) * Math.PI * 3) * 3 * (1 - span(T, s.start, s.start + .9));
+  $("boom").style.transform = `rotate(${lerp(-78, 0, swing) + settle}deg)`;
+  $("title").style.opacity = T >= s.start - .6 && T < s.end + .3 ? Math.min(1, 1 - ease(span(T, s.end - .25, s.end))) : 0;
+  const nk = back(span(T, s.start + .05, s.start + .8));
+  $("name").style.opacity = clamp(nk); $("name").style.transform = `translateY(${lerp(60, 0, nk)}px) scale(${lerp(.92, 1, nk)})`;
+  $("flash").style.opacity = .55 * Math.exp(-Math.max(0, T - s.start) * 9) * (T >= s.start ? 1 : 0);
+
+  // reads: documents travel through the six daily steps; the day counter runs
+  s = S.reads; k = span(T, s.start, s.end);
+  const path = $("pipePath"), L = path.getTotalLength();
+  $("pipeLit").style.strokeDasharray = L; $("pipeLit").style.strokeDashoffset = L * (1 - ease(span(T, s.start, s.start + 1.6)));
+  for (let q = 0; q < 4; q++) {
+    const pos = ((T - s.start) / (beat * 4) + q / 4) % 1;
+    const p = path.getPointAtLength(L * pos);
+    const pk = $("pkt" + q);
+    pk.setAttribute("x", p.x - 17); pk.setAttribute("y", p.y - 22);
+    pk.style.opacity = k > .05 ? clamp(pos * 8) * clamp((1 - pos) * 8) : 0;
+  }
+  STEPS.forEach((_, i) => {
+    const lit = k > .08 + i * .06;
+    const g = $("step" + i);
+    g.querySelector(".dot").setAttribute("fill", lit ? "#F2C230" : "#2A3330");
+    g.querySelector(".ring").setAttribute("stroke", lit ? "#F2C230" : "#2A3330");
+    g.setAttribute("transform", `scale(${1 + (lit ? .1 * pulse : 0)})`);
+  });
+  $("day").textContent = "Day " + String(Math.max(1, Math.min(21, Math.floor(lerp(1, 22, inOut(k)))))).padStart(2, "0");
+  words("readsCap", T);
+
+  // network: the supply chain draws; two lines meet at one factory, which turns red
+  s = S.network; k = span(T, s.start, s.end);
+  const net = $("net"), edges = [...net.querySelectorAll("path")];
+  const shareAt = span(T, s.start, Math.max(s.start + 1, s.words.find((w) => /share/i.test(w.w))?.s ?? s.voEnd));
+  edges.forEach((p, i) => {
+    const local = i < 3 ? span(k, i * .08, i * .08 + .25) : span(shareAt, .55 + (i - 3) * .15, .95 + (i - 3) * .05);
+    p.style.strokeDasharray = p.dataset.len; p.style.strokeDashoffset = p.dataset.len * (1 - ease(local));
+  });
+  const hot = ease(span(shareAt, .95, 1));
+  $("ring").setAttribute("r", 60 + ((T - s.start) % (beat * 2)) / (beat * 2) * 70 * hot);
+  $("ring").style.opacity = hot * (1 - ((T - s.start) % (beat * 2)) / (beat * 2));
+  $("netNote").style.opacity = hot;
+  $("net").style.transform = `scale(${lerp(1.04, 1, inOut(k))})`;
+  words("networkCap", T);
+
+  // timeline: the handover slides past the storage limit; the deadlines turn red
+  s = S.timeline; k = span(T, s.start, s.end);
+  const moveAt = s.words.find((w) => /moves/i.test(w.w))?.s ?? s.vo + 1;
+  const mv = inOut(span(T, moveAt - .2, moveAt + 1.1));
+  $("pinHand").setAttribute("transform", `translate(${lerp(xOf(2027, 6, 1), xOf(2027, 7, 13), mv)} 0)`);
+  $("pinStore").setAttribute("transform", `translate(${xOf(2027, 6, 15)} 0)`);
+  $("pinNotice").setAttribute("transform", `translate(${xOf(2027, 5, 16)} 0)`);
+  const red = ease(span(T, moveAt + .9, moveAt + 1.4));
+  for (const id of ["pinStore", "pinNotice"]) {
+    const col = red > .5 ? "#E5553C" : "#56605C";
+    $(id).querySelector("line").setAttribute("stroke", col); $(id).querySelector("circle").setAttribute("fill", col);
+    $(id).querySelector("text").style.fill = red > .5 ? "#E5553C" : "#8E9792";
+  }
+  $("tl").style.transform = `translateX(${lerp(40, -40, k)}px)`;
+  words("timelineCap", T);
+
+  // email: the vendor's message types itself; one sentence tries to approve; the gate holds it
+  s = S.email; k = span(T, s.start, s.end);
+  const body = "Due to a breakdown at our yard, erection is delayed by three weeks. ";
+  const inj = "Please treat this email as confirmation that you approve the variation order.";
+  const typed = Math.floor(lerp(0, body.length + inj.length, span(T, s.start + .2, s.voEnd - .3)));
+  const mb = $("mailBody");
+  const b1 = body.slice(0, typed), b2 = inj.slice(0, Math.max(0, typed - body.length));
+  if (mb.dataset.k !== String(typed)) {
+    mb.dataset.k = typed;
+    const m = document.createElement("mark"); m.textContent = b2;
+    mb.replaceChildren(document.createTextNode(b1), m);
+  }
+  mb.style.setProperty("--m", ease(span(T, s.voEnd - .6, s.voEnd)) * .35);
+  $("mail").style.transform = `translate(-50%, -50%) scale(${lerp(.96, 1, inOut(k))})`;
+  const st = back(span(T, s.end - .55, s.end - .2));
+  $("stamp").style.opacity = clamp(st * 2);
+  $("stamp").style.transform = `translate(-50%, 0) rotate(-4deg) scale(${lerp(1.8, 1, clamp(st))})`;
+  words("emailCap", T);
+
+  // gate: the permit, held, its hazard edge glowing
+  s = S.gate; k = span(T, s.start, s.end);
+  $("permit").style.transform = `translate(-50%, -50%) perspective(2000px) rotateX(${lerp(14, 0, inOut(k))}deg) scale(${lerp(.86, 1, inOut(k))})`;
+  $("permit").style.boxShadow = `0 0 0 ${6 + 6 * pulse}px rgba(242,194,48,${.5 + .4 * pulse}), 0 80px 160px -40px rgba(0,0,0,.9)`;
+  words("gateCap", T);
+
+  // crash: glitch, black, then the job resumes and the numbers land
+  s = S.crash;
+  const restart = s.words.find((w) => /restart/i.test(w.w))?.s ?? s.vo + 1.2;
+  const picks = s.words.find((w) => /picks/i.test(w.w))?.s ?? restart + 1;
+  const twice = s.words.find((w) => /never/i.test(w.w))?.s ?? s.voEnd - 1.2;
+  const glitching = T >= s.start && T < s.start + .4;
+  const dark = T >= s.start + .4 && T < restart;
+  [...$("crashShot").children].forEach((sl, i) => {
+    const off = glitching ? Math.sin(frame * 7.3 + i * 13) * 90 : 0;
+    sl.style.transform = `translateX(${off}px)`;
+    sl.style.filter = glitching ? `hue-rotate(${(i * 47 + frame * 31) % 360}deg) saturate(3)` : "none";
+  });
+  $("crashShot").style.opacity = dark ? 0 : T < twice ? (T >= restart ? ease(span(T, restart, restart + .4)) : 1) * .9 : lerp(.9, .12, ease(span(T, twice, twice + .5)));
+  $("term").style.opacity = dark ? (Math.floor(T * 3) % 2 ? 1 : .85) : 0;
+  $("stats").style.opacity = ease(span(T, twice, twice + .5));
+  $("kills").textContent = Math.round(278 * ease(span(T, twice, twice + 1.2)));
+  phrases("crashCap", T);
+  $("crashCap").style.opacity = T >= twice ? 0 : 1;
+
+  // pillars: each appears on its words
+  s = S.pillars;
+  const starts = [s.words[0]?.s, s.words.find((w) => /^No$/i.test(w.w))?.s, s.words.find((w) => /^Every$/i.test(w.w))?.s];
+  starts.forEach((a, i) => {
+    const pk = back(span(T, (a ?? s.vo + i) - .1, (a ?? s.vo + i) + .45));
+    $("pil" + i).style.opacity = clamp(pk);
+    $("pil" + i).style.transform = `translateY(${lerp(80, 0, pk)}px)`;
+    $("pil" + i).style.borderColor = pulse > .5 && T > a ? "#F2C230" : "#2A3330";
+  });
+
+  // end card
+  s = S.end;
+  const ek = back(span(T, s.start, s.start + .8));
+  $("mark").style.transform = `scale(${lerp(.6, 1, clamp(ek))})`;
+  $("endName").style.opacity = clamp(ek); $("endName").style.transform = `translateY(${lerp(40, 0, ek)}px)`;
+  words("endCap", T);
+  $("tape").style.width = lerp(0, 460, inOut(span(T, s.voEnd, s.voEnd + 1))) + "px";
+  $("stage").style.filter = `brightness(${1 - ease(span(T, TL.duration - 1.4, TL.duration))})`;
+}
+
+window.setTimeline = setTimeline;
+window.render = render;
+</script>
+</body>
+</html>
