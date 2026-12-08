@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import FileResponse, JSONResponse
@@ -188,6 +189,7 @@ LOCK_SECONDS = 15 * 60
 SESSION_SECONDS = 12 * 3600
 SEND_RETRY_SECONDS = 2      # how often a waiting approval checks if the job runner is done
 SEND_WAIT_SECONDS = 600
+MAX_JSON_BYTES = 25 * 1024 * 1024   # chat carries base64 audio and images
 SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'self'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
@@ -226,6 +228,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
     failures: dict  = {}     # key -> times of recent failures
     runner          = {"process": None, "job": None, "stopped": False}
     lock            = threading.Lock()
+    doc_lock        = threading.Lock()   # one document approval is read at a time
 
     def password_ok(given) -> bool:
         return isinstance(given, str) and hmac.compare_digest(given.encode(), password.encode())
@@ -299,6 +302,19 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         except AlreadyRunning:
             return True
 
+    async def _read_capped(request, limit: int) -> bytes | None:
+        """The request body, or None once it is longer than limit (checked before reading)."""
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > limit:
+            return None
+        chunks, size = [], 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > limit:
+                return None
+            chunks.append(chunk)
+        return b"".join(chunks)
+
     def api(handler, public=False):
         import asyncio
         async def endpoint(request):
@@ -306,7 +322,9 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             if request.method in ("POST", "PATCH", "DELETE"):
                 if request.headers.get("x-overseer") != "1":
                     return _error("request refused", 403)
-                raw = await request.body()
+                raw = await _read_capped(request, MAX_JSON_BYTES)
+                if raw is None:
+                    return _error("request too large", 413)
                 if raw or request.method != "DELETE":
                     try:
                         body = json.loads(raw)
@@ -810,37 +828,41 @@ def create_app(password: str, demo: bool = True) -> Starlette:
 
         # process_document approvals are handled inline — no outbox entry needed
         if found[0]["action_type"] == "process_document":
-            status = "approved" if decision == "approve" else "rejected"
-            conn = get_conn()
-            with conn:
-                changed = conn.execute(
-                    "UPDATE approvals SET status=?, resolved_at=? WHERE id=? AND status='pending'",
-                    (status, datetime.now(timezone.utc).isoformat(), approval_id)).rowcount
-            if not changed:
+            # Read the document first; the request is marked approved only once that worked,
+            # so a model outage leaves it pending and the approver can simply try again.
+            with doc_lock:
+                if not _rows("SELECT 1 FROM approvals WHERE id=? AND status='pending'", approval_id):
+                    return _error("this request is not pending", 409)
+                job_id = found[0]["job_id"]
+                facts, conflicts = [], []
+                if decision == "approve":
+                    payload = json.loads(found[0]["payload"])
+                    from overseer import llm as _llm
+                    if demo:
+                        os.environ.setdefault("OVERSEER_DEMO", "1")
+                    try:
+                        facts, conflicts = process_document(
+                            job_id,
+                            {"vendor": payload["vendor"], "doc_name": payload["doc_name"],
+                             "text": payload["text"]},
+                            specialist=lambda p: _llm.call_specialist(p, json_mode=True),
+                            embed=_llm.embed, demo=demo)
+                    except Exception as exc:
+                        return _error(f"could not read the document, try again: {exc}", 503)
+                status = "approved" if decision == "approve" else "rejected"
+                conn = get_conn()
+                with conn:
+                    conn.execute("UPDATE approvals SET status=?, resolved_at=? WHERE id=? AND status='pending'",
+                                 (status, datetime.now(timezone.utc).isoformat(), approval_id))
+                    conn.execute(
+                        "INSERT INTO action_log (id, job_id, day, action, detail, created_at)"
+                        " VALUES (?, ?, 0, ?, ?, ?)",
+                        (str(uuid.uuid4()), job_id, status,
+                         f"Document processing {status} by {approver_label}",
+                         datetime.now(timezone.utc).isoformat()))
                 conn.close()
-                return _error("this request is not pending", 409)
-            job_id = found[0]["job_id"]
-            with conn:
-                conn.execute(
-                    "INSERT INTO action_log (id, job_id, day, action, detail, created_at)"
-                    " VALUES (?, ?, 0, ?, ?, ?)",
-                    (str(uuid.uuid4()), job_id, status,
-                     f"Document processing {status} by {approver_label}",
-                     datetime.now(timezone.utc).isoformat()))
-            conn.close()
             if decision == "approve":
-                payload = json.loads(found[0]["payload"])
-                from overseer import llm as _llm
-                if demo:
-                    os.environ.setdefault("OVERSEER_DEMO", "1")
-                facts, conflicts = process_document(
-                    job_id,
-                    {"vendor": payload["vendor"], "doc_name": payload["doc_name"],
-                     "text": payload["text"]},
-                    specialist=lambda p: _llm.call_specialist(p, json_mode=True),
-                    embed=_llm.embed, demo=demo)
-                return _reply({"ok": True, "processed": True,
-                               "facts": facts, "conflicts": conflicts})
+                return _reply({"ok": True, "processed": True, "facts": facts, "conflicts": conflicts})
             return _reply({"ok": True, "rejected": True})
 
         # All other approvals (send_email etc.) go through the outbox
@@ -912,11 +934,11 @@ def create_app(password: str, demo: bool = True) -> Starlette:
                          project, sess.get("user_id", "")):
                 return _error("you are not a member of this project", 403)
 
-        body_bytes = await request.body()
+        body_bytes = await _read_capped(request, MAX_UPLOAD_BYTES)
+        if body_bytes is None:
+            return _error(f"file too large (limit {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)", 413)
         if not body_bytes:
             return _error("the file is empty", 400)
-        if len(body_bytes) > MAX_UPLOAD_BYTES:
-            return _error(f"file too large (limit {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)", 413)
         upload_dir = ROOT / "data" / "uploads" / job_id
         upload_dir.mkdir(parents=True, exist_ok=True)
         dest = upload_dir / filename
@@ -925,7 +947,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         # Invalidate lru_cache so reader picks up the new file content
         reader._parse.cache_clear()
         try:
-            text = reader.read_text(dest)
+            text = await run_in_threadpool(reader.read_text, dest)
         except Exception:
             # unreadable file: put back what was there, so a bad upload never replaces a good one
             if previous is None:
@@ -1004,16 +1026,16 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         ext = Path(filename).suffix.lower()
         if not filename or ext not in _ALLOWED_EXTENSIONS:
             return _error(f"unsupported file type: {ext or '(none)'}", 400)
-        body_bytes = await request.body()
+        body_bytes = await _read_capped(request, MAX_UPLOAD_BYTES)
+        if body_bytes is None:
+            return _error(f"file too large (limit {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)", 413)
         if not body_bytes:
             return _error("the file is empty", 400)
-        if len(body_bytes) > MAX_UPLOAD_BYTES:
-            return _error(f"file too large (limit {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)", 413)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / ("upload" + ext)
             path.write_bytes(body_bytes)
             try:
-                text = reader.read_text(path)
+                text = await run_in_threadpool(reader.read_text, path)
             except Exception:
                 return _error(f"could not read {filename}: not a valid {ext[1:]} file", 400)
             finally:

@@ -9,6 +9,7 @@ transaction, and each model reply is saved before it is acted on.
 """
 import json
 import os
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
@@ -290,21 +291,32 @@ def process_document(job_id: str, event: dict,
 def run_job(job_id: str, planner, specialist, embed, transport, on_day=None):
     """Run or resume a job. On a finished job this only sends newly approved actions."""
     with job_lock():
-        collections = get_collections()
-        done = {r["step_number"] for r in _query(
-            "SELECT step_number FROM plan_steps WHERE job_id=? AND status='done'", job_id)}
-        if len(done) < DAYS:
-            _write(("UPDATE jobs SET status='running', updated_at=? WHERE id=?", (_now(), job_id)))
+        try:
+            _run_locked(job_id, planner, specialist, embed, transport, on_day)
+        except BaseException as exc:        # includes Ctrl-C; a SIGKILL never reaches here
+            _write(("UPDATE jobs SET status='failed', updated_at=? WHERE id=?", (_now(), job_id)),
+                   ("INSERT INTO action_log (id, job_id, day, action, detail, created_at)"
+                    " VALUES (?, ?, 0, 'job_failed', ?, ?)",
+                    (str(uuid.uuid4()), job_id, f"{type(exc).__name__}: {exc}"[:500], _now())))
+            raise
+
+
+def _run_locked(job_id: str, planner, specialist, embed, transport, on_day):
+    collections = get_collections()
+    done = {r["step_number"] for r in _query(
+        "SELECT step_number FROM plan_steps WHERE job_id=? AND status='done'", job_id)}
+    if len(done) < DAYS:
+        _write(("UPDATE jobs SET status='running', updated_at=? WHERE id=?", (_now(), job_id)))
+    dispatch_pending(job_id, transport)
+    for day in range(1, DAYS + 1):
+        if day in done:
+            continue
+        _run_day(job_id, day, planner, specialist, embed, collections)
         dispatch_pending(job_id, transport)
-        for day in range(1, DAYS + 1):
-            if day in done:
-                continue
-            _run_day(job_id, day, planner, specialist, embed, collections)
-            dispatch_pending(job_id, transport)
-            if on_day:
-                on_day(day)
-        if "report" in job_steps(job_id):       # a custom job ends with its answer
-            write_report(job_id, planner)
-        dispatch_pending(job_id, transport)      # approvals given during the last day
-        _write(("UPDATE jobs SET status='done', updated_at=? WHERE id=? AND status!='done'",
-                (_now(), job_id)))
+        if on_day:
+            on_day(day)
+    if "report" in job_steps(job_id):       # a custom job ends with its answer
+        write_report(job_id, planner)
+    dispatch_pending(job_id, transport)      # approvals given during the last day
+    _write(("UPDATE jobs SET status='done', updated_at=? WHERE id=? AND status!='done'",
+            (_now(), job_id)))

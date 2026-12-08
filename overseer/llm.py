@@ -11,7 +11,18 @@ from pathlib import Path
 import ollama
 
 DEMO_MODE = os.getenv("OVERSEER_DEMO", "0") == "1"
-CACHE_FILE = Path(__file__).parent.parent / "demo_cache" / "cache.json"
+CACHE_FILE = Path(os.getenv("OVERSEER_DEMO_CACHE",
+                            str(Path(__file__).parent.parent / "demo_cache" / "cache.json")))
+EMBED_CACHE_FILE = CACHE_FILE.with_name("embeddings.json")
+TIMEOUT = float(os.getenv("OVERSEER_LLM_TIMEOUT", "300"))   # seconds; a hung server must not hang a job
+
+
+def make_client(host: str | None = None, timeout: float = TIMEOUT) -> ollama.Client:
+    return ollama.Client(host=host, timeout=timeout)
+
+
+_client = make_client()
+_embed_cache = None
 
 PLANNER_MODEL = "qwen2.5:14b"
 SPECIALIST_MODEL = "gemma4:e4b"
@@ -47,7 +58,7 @@ def call_planner(prompt: str, json_mode: bool = False) -> str:
         if key in cache:
             return cache[key]
 
-    response = ollama.chat(
+    response = _client.chat(
         model=PLANNER_MODEL,
         messages=[{"role": "user", "content": prompt}],
         options=OPTIONS,
@@ -71,7 +82,7 @@ def call_specialist(prompt: str, json_mode: bool = False) -> str:
         if key in cache:
             return cache[key]
 
-    response = ollama.chat(
+    response = _client.chat(
         model=SPECIALIST_MODEL,
         messages=[{"role": "user", "content": prompt}],
         options=OPTIONS,
@@ -104,7 +115,7 @@ def call_vision(image_bytes: bytes, prompt: str | None = None,
         cache = _load_cache()
         if key in cache:
             return cache[key]
-    response = ollama.chat(
+    response = _client.chat(
         model=SPECIALIST_MODEL,
         messages=[{"role": "user", "content": prompt, "images": [b64]}],
         options=OPTIONS,
@@ -157,6 +168,20 @@ def transcribe_audio(audio_bytes: bytes, fmt: str = "webm") -> str:
 
 
 def embed(text: str) -> list[float]:
-    """Embed text with nomic-embed-text. No caching — embeddings are deterministic."""
-    response = ollama.embeddings(model=EMBED_MODEL, prompt=text)
-    return response["embedding"]
+    """Embed text with nomic-embed-text. Demo mode reads and fills demo_cache/embeddings.json,
+    so a demo runs with no model server at all once the cache is filled."""
+    global _embed_cache
+    key = _cache_key(EMBED_MODEL, text)
+    if DEMO_MODE:
+        if _embed_cache is None:
+            _embed_cache = (json.loads(EMBED_CACHE_FILE.read_text(encoding="utf-8"))
+                            if EMBED_CACHE_FILE.exists() else {})
+        if key in _embed_cache:
+            return _embed_cache[key]
+    vector = _client.embeddings(model=EMBED_MODEL, prompt=text)["embedding"]
+    if DEMO_MODE:
+        _embed_cache[key] = vector
+        tmp = EMBED_CACHE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(_embed_cache), encoding="utf-8")
+        os.replace(tmp, EMBED_CACHE_FILE)
+    return vector

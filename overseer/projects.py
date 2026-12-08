@@ -297,8 +297,8 @@ def create_job_for_project(project_id: str, job_id: str, job_type: str,
 def agents_status() -> dict:
     """Is ollama running here, with the three models the agents use?"""
     try:
-        import ollama
-        listed = ollama.list()
+        from overseer.llm import make_client
+        listed = make_client(timeout=3).list()
         models = listed.get("models", []) if isinstance(listed, dict) else listed.models
         names = set()
         for m in models:
