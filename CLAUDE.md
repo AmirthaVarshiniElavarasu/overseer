@@ -1,3 +1,7 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 # Overseer — CLAUDE.md (P0 Rules)
 
 ## Project
@@ -5,6 +9,67 @@ Kaya AI Grand Challenge 2026 — Track 01, Challenge 1.3
 Agent name: Overseer
 Handed jobs by: Amber (Kaya's product) via MCP
 Target: Project Alpha — 2-hall data-centre, energization June 1 2027
+
+> The P0 spec below was written before the build. Where it differs from the code, the code wins:
+> the active demo scenario is **Project Helix** (hospital, `data/helix/*.txt`, `overseer/scenario.py`),
+> selected by `OVERSEER_DATA_DIR` (default `helix`); `data/project_alpha/` is the older set.
+> Open bugs live in `issue.md`; known limits in README "Limits".
+
+---
+
+## Commands
+
+Run from the repo root with `.venv` active and Ollama running (`bash setup.sh` once).
+
+```bash
+pytest -q                                          # full suite (~2 min, uses fakes, no models)
+pytest tests/test_kill_resume.py -v                # go/no-go gate
+pytest tests/test_daily_loop.py::test_killed_runs_end_identical_to_an_unkilled_run   # one test
+python -m overseer.main --demo --seed 42 --job demo-1    # 21-day run, cached LLM replies
+python -m overseer.status --job demo-1 [--day N]         # readable daily status
+python -m overseer.approve list|approve <id>|reject <id> # human approval console
+python -m overseer.webapp [--port N] [--live]            # web app (run.sh uses OVERSEER_PORT, default 7788)
+python -m overseer.mcp_server [--live]                   # MCP over stdio
+python -m overseer.wargame --runs 100 --seed 42          # War Game (~5 min)
+python -m overseer.check_ollama                          # every model answers
+python -m scripts.demo_video                             # record captioned demo video (needs playwright)
+```
+
+UI: `overseer/web/` is plain JS/CSS with no build step and must load nothing from the internet
+(`test_page_loads_nothing_from_the_internet…`). Fonts are bundled in `overseer/fonts/` and served by fixed routes.
+Design tokens live at the top of `style.css`; hi-vis yellow and the hazard stripe mark only things waiting for a human.
+
+No linter or build step is configured.
+
+**Tests:** `tests/conftest.py` gives every test its own `OVERSEER_DB` and `OVERSEER_CHROMA` in
+`tmp_path`. Loop tests use `tests/fakes.py` (deterministic planner/specialist/embed), not Ollama.
+Any test that runs a full job must call `create_job(..., load_scenario=True)`, or the job has no events.
+Kill tests spawn `tests/kill_worker.py` / `tests/loop_worker.py` as child processes.
+
+## Architecture (as built)
+
+- **Entry points** all call `daily_loop.run_job(job_id, planner, specialist, embed, transport)`:
+  `main.py` (CLI), `webapp.py` (Starlette + `web/` SPA), `mcp_server.py`, `wargame.py`.
+  Models and transport are injected, which is how tests and War Game swap in fakes.
+- **`daily_loop._run_day`** runs the 6 steps. Each model reply is stored in `plan_steps` via
+  `_saved_reply` before use, so a resumed day replays the same reply. `job_lock()` stops two runners on one job.
+- **LLM boundary:** `llm.py` (ollama + demo cache by prompt hash; `OVERSEER_DEMO`). `specialists.py`
+  asks the model only *which sentence* holds a field; Python checks the sentence is in the document
+  and parses the value. `planner.py` builds the prompt and `validate()`s every proposed action.
+- **Gate and sending:** `policy.needs_approval` fails closed (only `send_rfi` is automatic).
+  `approvals.propose()` is the only way in; an approval's id is the idempotency key of its action.
+  `outbox.py` sends through a transport; `mailbox.py` is the simulated vendor inbox (separate SQLite,
+  `OVERSEER_MAILBOX`) and deliberately accepts duplicates so a double send is visible. Its
+  `was_delivered()` check covers a kill between send and record. Real SMTP is on only when `OVERSEER_SMTP_*` is set.
+- **Domain engines (plain Python):** `clocks.py` (warranty/quote deadlines; energization moves only via
+  `scenario.ENERGIZATION_CHANGES`, never vendor text), `xray.py` (exact-name shared sub-supplier graph),
+  `forecast.py` (slip ratios from `data/delivery_history.csv`, VOI), `truth_recall.py` (supersede facts,
+  flag pending approvals).
+- **Web app users:** `auth.py` + `projects.py` — admin/manager/junior roles; managers create projects,
+  upload documents, pick a job type and assign juniors. With no users in the DB, the app falls back to
+  a single shared password (tests use this mode).
+- Vendor contacts come from `data/vendors.json` (`.invalid` addresses); a git-ignored local file
+  (`OVERSEER_VENDORS_LOCAL`) holds real inboxes for SMTP demos only.
 
 ---
 

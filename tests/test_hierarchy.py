@@ -389,3 +389,26 @@ def test_approval_still_needs_yes_confirm(user_client):
                                "confirm": "nope", "password": "adminpass"},
                          headers=HEADERS)
     assert r.status_code == 400
+
+
+def test_a_manager_cannot_take_over_another_managers_job_by_starting_it(user_client, db_with_users):
+    """Starting a job by name must not make an outsider its owner, or they could approve its PO."""
+    import sqlite3
+    db_path, admin_id, _ = db_with_users
+    _add_user(db_path, "dave", "manager", "davepass", reports_to=admin_id)
+    create_job("bobs-job", seed=42)
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE jobs SET created_by='bob' WHERE id='bobs-job'")
+    conn.commit()
+    conn.close()
+    propose("bobs-job", "send_po", "contact@vendor-a.invalid", {"amount": 9}, "po-bob")
+    from overseer.approvals import pending_approvals
+    approval_id = pending_approvals("bobs-job")[0]["id"]
+
+    login_as(user_client, "dave", "davepass")
+    assert user_client.post("/api/jobs", json={"name": "bobs-job"}, headers=HEADERS).status_code == 403
+    r = user_client.post(f"/api/approvals/{approval_id}",
+                         json={"decision": "approve", "name": "Dave", "confirm": "yes", "password": "davepass"},
+                         headers=HEADERS)
+    assert r.status_code == 403
+    assert pending_approvals("bobs-job")[0]["status"] == "pending"

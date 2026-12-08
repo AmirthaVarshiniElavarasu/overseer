@@ -22,3 +22,10 @@ data/uploads/*
 
 # real inboxes for the SMTP demo: local only, used when OVERSEER_SMTP_HOST is set
 data/vendors.local.json
+
+# demo recordings and browser screenshots
+demo_video/*.webm
+demo_video/*.mp4
+.playwright-mcp/
+demo_video/*.wav
+demo_video/film-*.jpg

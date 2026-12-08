@@ -76,11 +76,9 @@ function applyRole(role) {
 
   if ($("nav-admin"))         $("nav-admin").hidden         = !isAdmin;
   if ($("nav-projects"))      $("nav-projects").hidden      = false;   // all roles see projects
-  if ($("admin-section-hdr")) $("admin-section-hdr").hidden = !isAdmin;
   if ($("admin-divider"))     $("admin-divider").hidden     = !isAdmin;
   if ($("nav-approvals"))     $("nav-approvals").hidden     = !canApprove;
   if ($("new-project-btn"))   $("new-project-btn").hidden   = !canEdit;
-  if ($("project-actions"))   $("project-actions").hidden   = true;    // shown after selection
 
   // Juniors only view the jobs assigned to them
   if ($("start")) $("start").hidden = isJunior;
@@ -93,7 +91,7 @@ async function showApp() {
     const me = await call("/api/me");
     currentUser = me;
     if ($("user-display-name")) $("user-display-name").textContent = me.username || "User";
-    if ($("user-role-badge"))   $("user-role-badge").textContent   = me.role || "admin";
+    if ($("user-role-badge"))   $("user-role-badge").textContent   = { admin: "Admin", manager: "Manager", junior: "Junior" }[me.role] || "";
     if ($("user-avatar"))       $("user-avatar").textContent = (me.username || "U")[0].toUpperCase();
     applyRole(me.role || "admin");
   } catch (_) {}
@@ -101,7 +99,6 @@ async function showApp() {
   $("login-wrap").hidden = true;
   $("setup-wrap").hidden = true;
   $("app").hidden = false;
-  startClock();
 
   // Load projects first so selector is populated
   await loadProjects();
@@ -112,24 +109,12 @@ async function showApp() {
   }
 
   const data = await call("/api/jobs");
-  if ($("mode")) $("mode").textContent = data.mode;
+  if ($("mode")) $("mode").textContent = /demo/.test(data.mode) ? "Demo mode: replays saved model replies" : "Live: local models";
   fillJobs(data.jobs);
   if (!job && data.jobs.length) job = data.jobs[0].id;
   if (job) { $("job").value = job; $("name").value = ""; }
   else showTab("projects");
   refresh();
-}
-
-function startClock() {
-  function tick() {
-    const el = $("topnav-clock");
-    if (!el) return;
-    const now = new Date();
-    el.textContent = now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })
-      + "  " + now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  }
-  tick();
-  setInterval(tick, 30000);
 }
 
 function fillJobs(jobs) {
@@ -148,20 +133,98 @@ function toast(text, kind = "ok") {
   setTimeout(() => t.remove(), 3200);
 }
 
+// ── DIALOGS ──────────────────────────────────────────────────────────────────
+
+// A form in a native <dialog>. Resolves to the field values, or null on cancel.
+function askForm({ title, intro = "", fields = [], submit = "Save", danger = false }) {
+  return new Promise((resolve) => {
+    const inputs = fields.map((f) => {
+      const input = f.options
+        ? el("select", { name: f.name }, ...f.options.map(([v, label]) => el("option", { value: v }, label)))
+        : el(f.multiline ? "textarea" : "input", { name: f.name, maxlength: f.max || 120, rows: f.multiline ? 3 : null,
+            required: f.required ? "" : null, autocomplete: "off" });
+      input.value = f.value || "";
+      return el("label", { class: "field" }, el("span", {}, f.label), input, f.hint ? el("small", {}, f.hint) : null);
+    });
+    const dlg = el("dialog", { class: "dialog" });
+    const form = el("form", { method: "dialog" },
+      el("h2", {}, title),
+      intro ? el("p", { class: "dialog-intro" }, intro) : null,
+      ...inputs,
+      el("div", { class: "dialog-actions" },
+        el("button", { class: "btn ghost", type: "button", onclick: () => dlg.close("") }, "Cancel"),
+        el("button", { class: "btn " + (danger ? "danger" : "primary"), type: "submit", value: "ok" }, submit)));
+    dlg.append(form);
+    dlg.addEventListener("close", () => {
+      const ok = dlg.returnValue === "ok";
+      const out = Object.fromEntries(fields.map((f) => [f.name, form.elements[f.name].value.trim()]));
+      dlg.remove();
+      resolve(ok ? out : null);
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+
+const askConfirm = (title, intro, submit, danger = true) =>
+  askForm({ title, intro, submit, danger }).then((r) => r !== null);
+
+async function newProject() {
+  const fields = [
+    { name: "name", label: "Project name", required: true, hint: "For example: Helix hospital, MEP package" },
+    { name: "description", label: "Description", multiline: true, max: 400 },
+  ];
+  if (currentUser.role === "admin") {
+    const managers = allUsers.filter((u) => u.role === "manager");
+    if (managers.length) fields.push({ name: "manager", label: "Project manager",
+      options: [["", "Me"], ...managers.map((u) => [u.username, u.username])] });
+  }
+  const v = await askForm({ title: "New project", fields, submit: "Create project" });
+  if (!v || !v.name) return;
+  const body = { name: v.name, description: v.description };
+  if (v.manager) body.manager = v.manager;
+  call("/api/projects", body)
+    .then(async (r) => { toast("Project created. Add its documents next.", "ok"); await loadProjects(); showTab("projects"); selectProject(r.id); })
+    .catch((err) => toast(err.message, "err"));
+}
+
+// ── PLAIN-LANGUAGE HELPERS ───────────────────────────────────────────────────
+
+const ACTION_WORDS = {
+  send_po: "Issue a purchase order", send_notice: "Send a notice", send_rfi: "Ask a question",
+  pay_fee: "Pay a fee", send_commitment: "Make a commitment", send_email: "Send an email",
+};
+let approvalVendors = {};
+
+const vendorName = (code) => (approvalVendors[code] || {}).name || code;
+const vendorByEmail = (email) => Object.keys(approvalVendors).find((c) => approvalVendors[c].email === email);
+const shortDate = (iso) => {
+  const d = new Date(iso + "T00:00:00");
+  return isNaN(d) ? iso : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+};
+
+// "Send a notice to Indus Power Solutions Pvt. Ltd." from a raw approval row.
+function describeApproval(a) {
+  const to = (a.payload || {}).recipient || "";
+  const code = vendorByEmail(to) || (a.description.match(/TEST-VENDOR-[A-F]/) || [])[0];
+  const verb = ACTION_WORDS[a.action_type.toLowerCase()] || a.action_type.replaceAll("_", " ");
+  return `${verb} to ${code ? vendorName(code) : to}`;
+}
+
 // ── REUSABLE COMPONENTS ──────────────────────────────────────────────────────
 
 const tag = (text, kind) => el("span", { class: "tag " + kind }, text);
 const money = (n) => n === null ? "needs a date first" : "INR " + Number(n).toLocaleString("en-IN");
 
-function statTile(label, value, kind = "", onclick = null, headline = "") {
+function statTile(label, value, kind = "", onclick = null, headline = "", more = "Open list") {
   const valEl = el("div", { class: "stat-value" }, "0");
   animateCount(valEl, value);
-  return el("div", { class: "stat-tile " + kind + (onclick ? " clickable" : ""), onclick },
+  return el(onclick ? "button" : "div", { class: "stat-tile " + kind + (onclick ? " clickable" : ""), onclick, type: onclick ? "button" : null },
     el("div", { class: "stat-accent" }),
     valEl,
     el("div", { class: "stat-label" }, label),
     headline ? el("div", { class: "stat-head" }, headline) : null,
-    onclick ? el("div", { class: "stat-more" }, "Open ranked list \u2192") : null);
+    onclick ? el("div", { class: "stat-more" }, more) : null);
 }
 
 function animateCount(el, target) {
@@ -206,8 +269,8 @@ function ganttChart(forecasts, energizationStr, todayStr) {
   const maxD = new Date(Math.max(...allDates.map((d) => d.getTime())));
   maxD.setDate(1); maxD.setMonth(maxD.getMonth() + 2);
 
-  const ROW = 36, PL = 54, PR = 24, PT = 32, PB = 38;
-  const W = 740, chartW = W - PL - PR;
+  const ROW = 40, PL = 230, PR = 28, PT = 34, PB = 40;
+  const W = 1080, chartW = W - PL - PR;
   const H = PT + forecasts.length * ROW + PB;
 
   const toX = (d) => PL + (d - minD) / (maxD - minD) * chartW;
@@ -229,7 +292,7 @@ function ganttChart(forecasts, energizationStr, todayStr) {
     if (x >= PL && x <= W - PR) {
       root.append(svg("line", { x1: x, y1: PT, x2: x, y2: H - PB, class: "g-tick" }));
       const lbl = cur.toLocaleDateString("en-GB", { month: "short", year: "2-digit" });
-      root.append(svg("text", { x, y: H - PB + 16, "text-anchor": "middle", "font-size": "10" }, lbl));
+      root.append(svg("text", { x, y: H - PB + 16, "text-anchor": "middle", "font-size": "12" }, lbl));
     }
     cur.setMonth(cur.getMonth() + 1);
   }
@@ -241,25 +304,25 @@ function ganttChart(forecasts, energizationStr, todayStr) {
   if (T && T >= minD && T <= maxD) {
     const x = toX(T);
     root.append(svg("line", { x1: x, y1: PT - 12, x2: x, y2: H - PB, class: "g-today" }));
-    root.append(svg("text", { x, y: PT - 15, "text-anchor": "middle", "font-size": "10", class: "g-label-t" }, "Today"));
+    root.append(svg("text", { x, y: PT - 15, "text-anchor": "middle", "font-size": "12", class: "g-label-t" }, "Today"));
   }
 
   // Energization line
   const ex = toX(E);
   root.append(svg("line", { x1: ex, y1: PT - 12, x2: ex, y2: H - PB, class: "g-energ" }));
-  root.append(svg("text", { x: ex, y: PT - 15, "text-anchor": "middle", "font-size": "10", class: "g-label-e" }, "Energization"));
+  root.append(svg("text", { x: ex, y: PT - 15, "text-anchor": "middle", "font-size": "12", class: "g-label-e" }, "Energization"));
 
-  const riskStroke = { match: "#10b981", flag: "#f59e0b", cannot_match: "#ef4444" };
-  const riskFill   = { match: "rgba(16,185,129,.18)", flag: "rgba(245,158,11,.18)", cannot_match: "rgba(239,68,68,.18)" };
+  const riskStroke = { match: "#2B7A64", flag: "#B86E00", cannot_match: "#BF3B26" };
+  const riskFill   = { match: "rgba(43,122,100,.16)", flag: "rgba(184,110,0,.16)", cannot_match: "rgba(191,59,38,.16)" };
 
   forecasts.forEach((f, i) => {
     const y = rowY(i);
-    const shortName = f.vendor.replace("TEST-VENDOR-", "V-");
-    root.append(svg("text", { x: PL - 10, y: y + 4, "text-anchor": "end", "font-size": "11" }, shortName));
+    const shortName = clip(shortVendor(f.vendor), 26);
+    root.append(svg("text", { x: PL - 14, y: y + 4, "text-anchor": "end", "font-size": "13" }, shortName));
 
     const q = pd(f.quoted_date), a = pd(f.adjusted_date);
     if (!q && !a) {
-      root.append(svg("text", { x: PL + 10, y: y + 4, "font-size": "11", class: "g-nodate" }, "no date"));
+      root.append(svg("text", { x: PL + 10, y: y + 4, "font-size": "12", class: "g-nodate" }, "No confirmed date"));
       return;
     }
 
@@ -275,16 +338,16 @@ function ganttChart(forecasts, energizationStr, todayStr) {
       }));
     }
 
-    root.append(svg("circle", { cx: startX, cy: y, r: "5", fill: stroke, stroke: "#0b0f1a", "stroke-width": "2" }));
+    root.append(svg("circle", { cx: startX, cy: y, r: "5", fill: stroke, stroke: "#F8F8F5", "stroke-width": "2" }));
     if (a && q && Math.abs(endX - startX) > 3)
-      root.append(svg("circle", { cx: endX, cy: y, r: "5", fill: stroke, stroke: "#0b0f1a", "stroke-width": "2" }));
+      root.append(svg("circle", { cx: endX, cy: y, r: "5", fill: stroke, stroke: "#F8F8F5", "stroke-width": "2" }));
 
     if (f.spare_days !== null) {
       const lbl = f.spare_days >= 0 ? `+${f.spare_days}d` : `${f.spare_days}d`;
       const tx = Math.max(endX, startX) + 9;
-      const col = f.spare_days >= 30 ? "#10b981" : f.spare_days >= 0 ? "#f59e0b" : "#ef4444";
+      const col = f.spare_days >= 30 ? "#2B7A64" : f.spare_days >= 0 ? "#B86E00" : "#BF3B26";
       if (tx < W - PR - 20)
-        root.append(svg("text", { x: tx, y: y + 4, "font-size": "10", fill: col, "font-weight": "600" }, lbl));
+        root.append(svg("text", { x: tx, y: y + 4, "font-size": "12", fill: col, "font-weight": "600" }, lbl));
     }
   });
 
@@ -296,13 +359,13 @@ function ganttChart(forecasts, energizationStr, todayStr) {
 function supplyMap(links, shared) {
   if (!links.length) return emptyMsg("No sub-suppliers named yet.");
   const hot = new Set(shared.map((s) => s.sub));
-  const shortV = (v) => v.replace(/^TEST-VENDOR-/, "V-");
+  const shortV = (v) => shortVendor(v);
   const wrap = el("div", { class: "xray-wrap" });
 
-  // ① Shared-risk section — the actual point of X-Ray
+  // Shared suppliers first: they are the point of this map
   if (shared.length) {
     const sec = el("div", { class: "xray-section xray-shared" });
-    sec.append(el("div", { class: "xray-section-label" }, "Shared dependencies — correlated risk"));
+    sec.append(el("div", { class: "xray-section-label" }, "Shared factories: one stoppage hits several orders"));
     for (const s of shared) {
       const row = el("div", { class: "xray-row" });
       const chips = el("div", { class: "xray-chips" });
@@ -320,7 +383,7 @@ function supplyMap(links, shared) {
   const sole = links.filter((l) => !hot.has(l.sub));
   if (sole.length) {
     const sec = el("div", { class: "xray-section xray-sole" });
-    sec.append(el("div", { class: "xray-section-label" }, "Sole suppliers — no shared risk"));
+    sec.append(el("div", { class: "xray-section-label" }, "Single-vendor suppliers"));
     const grid = el("div", { class: "xray-sole-grid" });
     for (const l of sole) {
       const item = el("div", { class: "xray-sole-item" });
@@ -347,113 +410,134 @@ const CLOCK_NAMES = {
   quote_validity:   "Quote expires",
 };
 
-function clockCards(clocks, today) {
-  if (!clocks.length) return emptyMsg("No clocks yet.");
-  const kind    = { active: "ok", fired: "bad", unverified: "unverified" };
-  const tagKind = { active: "ok", fired: "bad", unverified: "warn" };
-  const tagLbl  = { active: "On schedule", fired: "Action needed!", unverified: "Check dates" };
-
+// One status per clock, said once: what happened and how long ago or how long left.
+function clockCards(clocks, today, info = approvalVendors) {
+  if (!clocks.length) return emptyMsg("No deadlines found in the documents yet.");
+  const order = { fired: 0, unverified: 1, active: 2 };
   return el("div", { class: "clocks-grid" },
-    ...clocks.map((c) => {
-      const k = kind[c.status] || "unverified";
-      let countdown = null;
-      if (today && c.due_date) {
-        const d = Math.round((new Date(c.due_date + "T00:00:00") - new Date(today + "T00:00:00")) / 864e5);
-        const wd = Math.abs(d) + " day" + (Math.abs(d) !== 1 ? "s" : "");
-        if (c.status === "fired")  countdown = "Action needed now!";
-        else if (d < 0)            countdown = wd + " overdue";
-        else if (d === 0)          countdown = "Due today";
-        else                       countdown = wd + " left to complete";
-      }
-      const dispName = CLOCK_NAMES[c.name] || c.name.replaceAll("_", " ");
+    ...[...clocks].sort((x, y) => (order[x.status] ?? 3) - (order[y.status] ?? 3) || String(x.due_date).localeCompare(String(y.due_date))).map((c) => {
+      const d = today && c.due_date ? daysBetween(c.due_date, today) : null;
+      const wd = d === null ? "" : Math.abs(d) + " day" + (Math.abs(d) !== 1 ? "s" : "");
+      let k = "ok", state;
+      if (c.status === "fired" && d !== null && d < 0) { k = "bad"; state = `Passed ${wd} ago`; }
+      else if (c.status === "fired") { k = "bad"; state = `Triggered. ${wd} left to act`; }
+      else if (c.status === "unverified") { k = "warn"; state = "Dates unknown: may be earlier"; }
+      else if (d !== null && d < 0) { k = "bad"; state = `Passed ${wd} ago`; }
+      else if (d === 0) { k = "warn"; state = "Due today"; }
+      else if (d !== null) { k = d <= 30 ? "warn" : "ok"; state = `${wd} left`; }
+      const vendor = (info[c.vendor] || {}).name;
       return el("div", { class: "clock-card " + k },
-        el("div", { class: "clock-name" }, dispName),
-        el("div", { class: "clock-date" }, c.due_date),
-        countdown ? el("div", { class: "clock-countdown " + k }, countdown) : null,
-        el("div", { class: "clock-vendor" }, c.vendor),
-        tag(tagLbl[c.status] || "Unknown", tagKind[c.status] || "warn"),
-        el("div", { class: "clock-src" }, c.source_doc));
+        el("div", { class: "clock-name" }, CLOCK_NAMES[c.name] || c.name.replaceAll("_", " ")),
+        el("div", { class: "clock-date" }, c.due_date ? longDate(c.due_date) : "\u2014"),
+        state ? el("div", { class: "clock-countdown " + k }, state) : null,
+        el("div", { class: "clock-vendor" }, vendor ? shortVendor(c.vendor) : c.vendor),
+        c.source_doc ? el("div", { class: "clock-src" }, "From " + c.source_doc) : null);
     }));
 }
 
 // ── DEADLINE HERO ─────────────────────────────────────────────────────────────
 
-function deadlineHero(energization, today) {
-  const eDate = new Date(energization + "T00:00:00");
-  const tDate = new Date(today + "T00:00:00");
+const longDate = (iso) => {
+  const d = new Date(iso + "T00:00:00");
+  return isNaN(d) ? iso : d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+};
+
+// The verdict comes from what has gone wrong, not from how far away energization is.
+function projectVerdict(view) {
+  const st = view.status;
+  const fired = st.clocks.filter((c) => c.status === "fired").length;
+  const pending = view.approvals.filter((a) => a.status === "pending").length;
+  const risk = st.at_risk.length;
+  if (fired) return { kind: "bad", word: "Needs action", why: `${fired} deadline clock${fired > 1 ? "s have" : " has"} triggered` };
+  if (risk)  return { kind: "warn", word: "At risk", why: `${risk} of ${st.forecasts.length} vendors may deliver late` };
+  if (pending) return { kind: "warn", word: "Waiting on you", why: "Nothing is late yet" };
+  return { kind: "ok", word: "On track", why: "No vendor is at risk" };
+}
+
+function siteBoard(view) {
+  const st = view.status;
+  const eDate = new Date(st.energization + "T00:00:00"), tDate = new Date(st.date + "T00:00:00");
   if (isNaN(eDate) || isNaN(tDate)) {
-    return el("div", { class: "deadline-hero hero-ok" },
-      el("div", { class: "dh-left" },
-        el("div", { class: "dh-title" }, "Target Energization Date"),
-        el("div", { class: "dh-date" }, "—"),
-        el("div", { class: "dh-phrase" }, "Start a job to see the timeline")));
+    return el("section", { class: "site-board empty" },
+      el("div", { class: "sb-main" },
+        el("p", { class: "sb-meta" }, "No job running"),
+        el("p", { class: "sb-count" }, el("span", { class: "sb-n" }, "\u2014")),
+        el("p", { class: "sb-date" }, "Start a job to see the energization countdown.")));
   }
   const d = Math.round((eDate - tDate) / 864e5);
-  const cls = d > 60 ? "hero-ok" : d > 20 ? "hero-warn" : "hero-bad";
-  const badge = d > 60 ? "On Track" : d > 20 ? "Monitor Closely" : d > 0 ? "Critical" : "Overdue";
-  const wd  = Math.abs(d) + " day" + (Math.abs(d) !== 1 ? "s" : "");
-  const phrase = d >= 0 ? wd + " until project energization" : "Project is " + wd + " past energization";
-  return el("div", { class: "deadline-hero " + cls },
-    el("div", { class: "dh-left" },
-      el("div", { class: "dh-title" }, "Target Energization Date"),
-      el("div", { class: "dh-date" }, energization),
-      el("div", { class: "dh-phrase" }, phrase)),
-    el("div", { class: "dh-right" },
-      el("div", { class: "dh-count" }, Math.abs(d)),
-      el("div", { class: "dh-unit" }, "days"),
-      el("div", { class: "dh-badge " + cls }, badge)));
+  const v = projectVerdict(view);
+  const pending = view.approvals.filter((a) => a.status === "pending");
+  const fired = st.clocks.filter((c) => c.status === "fired").length;
+  const parts = [`${st.at_risk.length} of ${st.forecasts.length} vendors at risk`];
+  if (fired) parts.push(`${fired} deadline clock${fired > 1 ? "s" : ""} triggered`);
+  return el("section", { class: "site-board sb-" + v.kind },
+    el("div", { class: "sb-main" },
+      el("p", { class: "sb-meta" }, `Day ${st.day || view.days} of ${view.days} \u00b7 simulated date ${longDate(st.date)}`),
+      el("p", { class: "sb-count" },
+        el("span", { class: "sb-n" }, String(Math.abs(d))),
+        el("span", { class: "sb-u" }, d >= 0 ? "days to energization" : "days past energization")),
+      el("p", { class: "sb-date" }, "Energization " + longDate(st.energization))),
+    el("div", { class: "sb-side" },
+      el("p", { class: "sb-verdict" }, v.word),
+      el("p", { class: "sb-why" }, parts.join(". ") + ".")),
+    pending.length
+      ? el("button", { class: "sb-gate", type: "button", onclick: () => showTab("approvals") },
+          el("span", { class: "sb-tape", "aria-hidden": "true" }),
+          el("span", { class: "sb-gate-text" },
+            el("strong", {}, `${pending.length} decision${pending.length > 1 ? "s are" : " is"} waiting for you`),
+            el("span", {}, "Orders, fees and notices are not sent until a person approves them.")),
+          el("span", { class: "sb-go" }, "Review"))
+      : null);
 }
 
 // ── SHARED SUPPLIER CARD ──────────────────────────────────────────────────────
 
 function sharedCard(s) {
-  return el("div", { class: "card" },
-    el("div", { class: "alert-bar" },
-      el("span", {}, `${s.sub} is shared by ${s.vendors.join(" and ")}. One disruption delays both orders.`)),
+  const nm = (c) => (approvalVendors[c] || {}).name || c;
+  return el("div", { class: "card xray-card" },
+    el("p", { class: "xray-claim" },
+      el("strong", {}, s.sub), ` makes parts for both ${s.vendors.map(shortVendor).join(" and ")}. If that factory stops, both orders slip together.`),
     s.late_days_if_disrupted !== null
       ? el("p", { class: "dim small" },
-          `If it stops: ${s.late_days_if_disrupted} days late.  Value of asking: ${money(s.question_value_inr)}.`)
+          `If it stops: ${s.late_days_if_disrupted} days late. Value of asking now: ${money(s.question_value_inr)}.`)
       : null,
     s.unforecastable.length
-      ? el("p", { class: "dim small" }, "No delivery forecast for: " + s.unforecastable.join(", "))
+      ? el("p", { class: "dim small" }, "No delivery forecast yet for " + s.unforecastable.map(shortVendor).join(" or ") + ".")
       : null,
-    el("ul", { style: "margin:8px 0 4px 16px; font-size:12px; color:var(--muted2);" },
-      ...s.evidence.map((e) =>
-        el("li", {}, `${e.vendor} — ${e.doc_name}: "${e.source_text}"`))),
-    el("p", { class: "note" }, "Assumed: 56-day stoppage, 20% probability."));
+    el("div", { class: "xray-evidence" },
+      ...s.evidence.map((e) => el("figure", { class: "approval-quote" },
+        el("blockquote", { class: "doc-quote" }, e.source_text),
+        el("figcaption", {}, `${shortVendor(e.vendor)}, ${e.doc_name}`)))),
+    el("p", { class: "note" }, "Assumed: a 56-day stoppage with a 20% chance. No document states these figures."));
 }
 
 // ── NEEDS ATTENTION ───────────────────────────────────────────────────────────
 
 function attentionList(view) {
-  const st = view.status, info = view.vendor_info || {};
-  const nm = (c) => (info[c] || {}).name || c;
+  const st = view.status;
   const items = [];
   view.approvals.filter((a) => a.status === "pending").forEach((a) =>
-    items.push(["bad", `Approval waiting: ${a.description}`, "approvals"]));
-  st.clocks.filter((c) => c.status === "fired").forEach((c) =>
-    items.push(["bad", `${CLOCK_NAMES[c.name] || c.name.replaceAll("_", " ")} — ${nm(c.vendor)} (${c.due_date})`, null]));
+    items.push({ k: "gate", text: describeApproval(a), meta: "Waiting for approval", go: () => showTab("approvals") }));
+  st.clocks.filter((c) => c.status === "fired").forEach((c) => {
+    const past = st.date !== "\u2014" && daysBetween(c.due_date, st.date) < 0;
+    items.push({ k: "bad", text: `${CLOCK_NAMES[c.name] || c.name.replaceAll("_", " ")}: ${vendorName(c.vendor)}`,
+      meta: (past ? "Passed " : "Due ") + shortDate(c.due_date), go: () => openPanel("clocks") });
+  });
   st.forecasts.filter((f) => f.status === "cannot_match").forEach((f) =>
-    items.push(["warn", `${nm(f.vendor)} has no firm delivery date`, "vendor:" + f.vendor]));
+    items.push({ k: "warn", text: `${vendorName(f.vendor)} has not confirmed a delivery date`, meta: "Ask for a date", go: () => openPanel("vendor:" + f.vendor) }));
   st.forecasts.filter((f) => f.status === "flag").forEach((f) =>
-    items.push(["warn", `${nm(f.vendor)} is at risk` + (f.spare_days !== null ? ` (${f.spare_days} days spare)` : ""), "vendor:" + f.vendor]));
-  (st.shared_suppliers || []).forEach((s) =>
-    items.push(["warn", `${s.sub} supplies ${s.vendors.map(nm).join(" and ")}`, null]));
-  if (!items.length) return el("div", { class: "attn ok" }, "✓ Nothing needs your attention right now.");
-  return el("div", { class: "attn-box" },
-    el("div", { class: "attn-title" }, `Needs your attention (${items.length})`),
-    ...items.slice(0, 8).map(([k, text, tab]) =>
-      el("div", { class: "attn-item " + k, onclick: tab ? () => openPanel(tab) : null },
-        el("span", {}, k === "bad" ? "●" : "▲"), el("span", {}, text))));
-}
-
-function summaryLine(view) {
-  const st = view.status, total = st.forecasts.length;
-  const soon = st.clocks.filter((c) => c.status !== "fired" && c.due_date)
-    .map((c) => Math.round((new Date(c.due_date + "T00:00:00") - new Date(st.date + "T00:00:00")) / 864e5))
-    .filter((d) => d >= 0).sort((a, b) => a - b)[0];
-  return `${st.at_risk.length} of ${total} vendors at risk` +
-    (soon !== undefined ? `. Next deadline in ${soon} day${soon !== 1 ? "s" : ""}.` : ".");
+    items.push({ k: "warn", text: `${vendorName(f.vendor)} may deliver late`,
+      meta: f.spare_days !== null ? `${f.spare_days} days spare` : "", go: () => openPanel("vendor:" + f.vendor) }));
+  (st.shared_suppliers || []).forEach((x) =>
+    items.push({ k: "warn", text: `${x.sub} supplies both ${x.vendors.map(vendorName).join(" and ")}`, meta: "Shared factory", go: null }));
+  if (!items.length) return el("div", { class: "attn ok" }, "Nothing needs your attention right now.");
+  return el("section", { class: "attn-box" },
+    el("h2", { class: "attn-title" }, "Needs your attention", el("span", { class: "attn-count" }, String(items.length))),
+    ...items.slice(0, 8).map((i) =>
+      el(i.go ? "button" : "div", { class: "attn-item " + i.k, type: i.go ? "button" : null, onclick: i.go },
+        el("span", { class: "attn-mark", "aria-hidden": "true" }),
+        el("span", { class: "attn-text" }, i.text),
+        el("span", { class: "attn-meta" }, i.meta))));
 }
 
 // ── OVERVIEW DRILL-DOWN PANELS ────────────────────────────────────────────────
@@ -464,7 +548,7 @@ function openPanel(name) { ovPanel = name; lastView = ""; refresh(); window.scro
 
 function panelShell(title, subtitle, ...content) {
   return [
-    el("button", { class: "btn ghost sm back-btn", onclick: () => openPanel(null) }, "← Back to overview"),
+    el("button", { class: "btn ghost sm back-btn", onclick: () => openPanel(null) }, "Back to overview"),
     el("h2", { class: "section" }, title),
     subtitle ? el("p", { class: "dim small" }, subtitle) : null,
     ...content,
@@ -582,8 +666,8 @@ function approvalsPanel(view) {
   const done = view.approvals.length - pend.length;
   return panelShell(`Awaiting your approval (${pend.length})`,
     "Highest risk first. Only a human can approve: enter your name, the password and type yes.",
-    ...(cards.length ? cards : [el("div", { class: "attn ok" }, "✓ Nothing is waiting for approval.")]),
-    done ? el("p", { class: "dim small" }, `${done} earlier decision${done !== 1 ? "s" : ""} — see the Approvals tab.`) : null);
+    ...(cards.length ? cards : [el("div", { class: "attn ok" }, "Nothing is waiting for approval.")]),
+    done ? el("p", { class: "dim small" }, `${done} earlier decision${done !== 1 ? "s are" : " is"} in Approvals.`) : null);
 }
 
 function msgRows(list) {
@@ -645,7 +729,7 @@ function vendorPanel(view, code) {
       el("div", { class: "vc-row" }, el("span", { class: "vc-label" }, "Days spare"), el("span", { class: "vc-val" }, f.spare_days === null ? "—" : f.spare_days)),
       el("div", { class: "vc-row" }, el("span", { class: "vc-label" }, "Value of asking"), el("span", { class: "vc-val" }, money(f.question_value_inr))))
       : emptyMsg("No delivery forecast yet for this vendor."),
-    el("h2", { class: "section" }, "Deadline clocks"),
+    el("h2", { class: "section" }, "Deadlines"),
     clockCards(st.clocks.filter((c) => c.vendor === code), st.date),
     el("h2", { class: "section" }, `Approvals (${pend.length})`),
     ...(cards.length ? cards : [emptyMsg("None.")]),
@@ -682,7 +766,7 @@ function reportCard(view) {
     el("p", { class: "dim small" }, "YOUR INSTRUCTION"),
     el("p", { class: "report-instruction" }, j.instruction || ""),
     answers.length ? dataTable(["Agent asked", "You answered"], answers) : null,
-    !r ? el("p", { class: "dim small" }, view.running ? "The agents are working… the answer appears when the job finishes."
+    !r ? el("p", { class: "dim small" }, view.running ? "Overseer is working on it. The answer appears when the job finishes."
                                                        : "No answer yet. Resume the job to finish it.")
        : el("div", {},
           el("p", { class: "dim small" }, "AGENT'S ANSWER · ",
@@ -691,7 +775,7 @@ function reportCard(view) {
           r.points.length ? dataTable(["Point", "Document", "Exact quote"],
             r.points.map((p) => [p.text, p.doc_name, el("span", { class: "src-quote" }, p.quote)])) : null,
           r.unverified.length ? el("div", { class: "warn-box" },
-            el("strong", {}, "Not verified — the quote is not in the document, so do not rely on these: "),
+            el("strong", {}, "Not verified, because the quote is not in the document. Do not rely on these: "),
             ...r.unverified.map((p) => el("div", {}, p.text + " (" + (p.doc_name || "no document") + ")"))) : null,
           r.assumptions.length ? el("div", {}, el("p", { class: "dim small" }, "Assumptions the agent made:"),
             el("ul", {}, ...r.assumptions.map((a) => el("li", { class: "small" }, a)))) : null));
@@ -715,12 +799,8 @@ function overview(view) {
   const riskWord = { match: "On track", flag: "At risk", cannot_match: "No firm date" };
   const riskKind = { match: "ok", flag: "warn", cannot_match: "bad" };
 
-  const dayPicker = el("input", {
-    type: "number", min: 1, max: view.days, value: st.day || 1,
-    onchange: (e) => { day = Number(e.target.value) || null; refresh(); },
-  });
-
   const info0 = view.vendor_info || {};
+  approvalVendors = info0;
   const nameOf = (c) => (info0[c] || {}).name || c;
   const topRisk = rankedVendors(view).find((r) => r.f.status !== "match" || r.risk.score >= 20);
   const lvlRank = { "risk-high": 0, "risk-med": 1, "risk-low": 2 };
@@ -734,47 +814,32 @@ function overview(view) {
   const panel = overviewPanel(view);
   if (panel) { $("overview").replaceChildren(...panel.filter(Boolean)); return; }
 
-  $("overview").replaceChildren(
+  $("overview").replaceChildren(...[
 
     // A custom job: the manager's instruction and the agent's answer
     reportCard(view),
 
-    // Deadline hero
-    deadlineHero(st.energization, st.date),
+    siteBoard(view),
 
-    el("p", { class: "summary-line" }, summaryLine(view)),
     el("div", { class: "tiles" },
       statTile("vendors at risk", st.at_risk.length, st.at_risk.length ? "warn" : "", () => openPanel("risk"),
-        topRisk ? `Worst: ${nameOf(topRisk.f.vendor)} (${topRisk.risk.score})` : "None at risk"),
-      statTile("awaiting approval", pending, pending ? "warn" : "", () => openPanel("approvals"),
-        pending ? `Top: ${clip(oldestPending.description, 36)}` : "Nothing waiting"),
-      statTile("deadlines within 30 days", soonClocks.length, soonClocks.length ? "warn" : "", () => openPanel("clocks"),
-        soonClocks.length ? `${CLOCK_NAMES[soonClocks[0].c.name] || soonClocks[0].c.name.replaceAll("_", " ")}: ${soonClocks[0].d < 0 ? Math.abs(soonClocks[0].d) + "d overdue" : soonClocks[0].d === 0 ? "today" : "in " + soonClocks[0].d + "d"}` : "None soon"),
+        topRisk ? `Highest: ${nameOf(topRisk.f.vendor)}` : "All vendors on track", "See vendors by risk"),
+      statTile("awaiting approval", pending, pending ? "gate" : "", () => openPanel("approvals"),
+        pending ? describeApproval(oldestPending) : "Nothing waiting", "Review approvals"),
+      statTile("deadlines to watch", soonClocks.length, soonClocks.length ? "warn" : "", () => openPanel("clocks"),
+        soonClocks.length ? `${CLOCK_NAMES[soonClocks[0].c.name] || soonClocks[0].c.name.replaceAll("_", " ")}, ${soonClocks[0].d < 0 ? "passed " + Math.abs(soonClocks[0].d) + " days ago" : soonClocks[0].d === 0 ? "due today" : "due in " + soonClocks[0].d + " days"}` : "Nothing due soon", "See deadlines"),
       statTile("messages delivered", delivered, "", () => openPanel("delivered"),
-        delivered ? "Ranked by vendor" : "None sent yet"),
+        delivered ? `To ${new Set((view.sent || []).map((m) => m.recipient)).size} vendors` : "Nothing sent yet", "See messages"),
       statTile("duplicates blocked", dups, dups ? "bad" : "ok", () => openPanel("dups"),
-        dups ? "Investigate now" : "Exactly-once holds")),
+        dups ? "Investigate now" : "Each message sent exactly once", "See proof")),
     attentionList(view),
 
-    // Deadline clocks — moved to top per requirements
-    el("h2", { class: "section" }, "Deadline clocks"),
-    el("p", { class: "dim small" }, `Energization ${st.energization}  ·  Simulated date ${st.date}`),
+    // Deadlines
+    el("h2", { class: "section" }, "Deadlines"),
     clockCards(st.clocks, st.date),
 
-    // Daily status — also near the top
-    el("h2", { class: "section" }, "Daily status"),
-    el("div", { class: "day-controls" },
-      el("label", { class: "dim small" }, "Day "),
-      dayPicker,
-      el("button", { class: "btn ghost sm", onclick: () => { day = null; refresh(); } }, "Latest")),
-    el("p", { class: "dim small" }, st.answer),
-    el("div", { class: "day-log" },
-      ...(st.happened.length
-        ? st.happened.map((line) => el("div", { class: "day-log-line" }, "· " + line))
-        : [el("div", { class: "day-log-line dim" }, "Nothing logged for this day.")])),
-
     // X-Ray
-    el("h2", { class: "section" }, "X-Ray — shared suppliers"),
+    el("h2", { class: "section" }, "Shared suppliers"),
     ...(st.shared_suppliers.length
       ? [...st.shared_suppliers.map(sharedCard),
          el("div", { class: "map-wrap" }, supplyMap(st.supply_links, st.shared_suppliers))]
@@ -785,14 +850,14 @@ function overview(view) {
     el("div", { class: "gantt-wrap" }, ganttChart(st.forecasts, st.energization, st.date)),
 
     el("p", { class: "note" },
-      "Spare days vs original 1 Jun 2027. Delay/mitigation costs are assumed. Delivery history is synthetic."),
-  );
+      "Spare days are measured against the original 1 June 2027 date. Delay and mitigation costs are estimates, and the delivery history is synthetic."),
+  ].filter(Boolean));
 }
 
 // ── APPROVALS TAB ─────────────────────────────────────────────────────────────
 
 function riskLevel(actionType, warnings) {
-  if (actionType === "SEND_PO" || warnings.length >= 2) return { label: "HIGH RISK",   cls: "risk-high" };
+  if (actionType.toLowerCase() === "send_po" || warnings.length >= 2) return { label: "HIGH RISK",   cls: "risk-high" };
   if (warnings.length >= 1)                             return { label: "MEDIUM RISK", cls: "risk-med"  };
   return                                                       { label: "LOW RISK",    cls: "risk-low"  };
 }
@@ -811,53 +876,57 @@ function approvalCard(a) {
     const inner    = a.payload.payload || {};
     const warnings = review.warnings || [];
     const risk     = riskLevel(a.action_type, warnings);
+    const to       = a.payload.recipient || "";
+    const statusWord = { pending: "Waiting for you", approved: "Approved", rejected: "Rejected", withdrawn: "Withdrawn" };
+    const riskWord = { "risk-high": "High risk", "risk-med": "Medium risk", "risk-low": "Low risk" };
 
-    const vendorMatch = a.description.match(/TEST-VENDOR-[A-F]/);
-    const vendorTag   = vendorMatch
-      ? el("span", { class: "approval-vendor" }, vendorMatch[0])
-      : null;
-
-    const head = el("div", { class: "approval-head" },
-      el("span", { class: "approval-type" }, a.action_type.replaceAll("_", " ")),
-      vendorTag,
-      el("span", { class: "approval-title" }, a.description),
-      el("span", { class: "approval-risk " + risk.cls }, risk.label),
-      tag(a.status, statusKind[a.status] || "warn"));
+    const head = el("header", { class: "approval-head" },
+      el("div", { class: "approval-heading" },
+        el("div", { class: "approval-pills" },
+          el("span", { class: "approval-risk " + risk.cls }, riskWord[risk.cls]),
+          tag(statusWord[a.status] || a.status, statusKind[a.status] || "warn")),
+        el("h3", { class: "approval-title" }, describeApproval(a)),
+        el("p", { class: "approval-to" }, to)));
 
     const body = el("div", { class: "approval-body" },
-      ...warnings.map((w) => el("div", { class: "alert-bar" }, el("span", {}, w))),
-      inner.source_quote ? el("div", { class: "approval-quote" },
-        el("div", { class: "approval-quote-label" }, "Source quote (Rule 7)"),
-        el("span", {}, inner.source_quote)) : null,
-      inner.message ? el("div", { class: "approval-message" }, inner.message) : null,
+      warnings.length ? el("ul", { class: "approval-warn" }, ...warnings.map((w) => el("li", {}, readableDetail(w)))) : null,
+      inner.message ? el("div", { class: "approval-message" },
+        el("p", { class: "approval-label" }, "Message that will be sent"),
+        el("p", {}, inner.message)) : null,
+      inner.source_quote ? el("figure", { class: "approval-quote" },
+        el("blockquote", { class: "doc-quote" }, inner.source_quote),
+        el("figcaption", {}, "Quoted from " + (inner.document || "the vendor's document") + ". Overseer checked this text is in the file.")) : null,
+      !inner.source_quote && inner.document ? el("p", { class: "approval-reason" }, "Source: " + inner.document) : null,
       review.unverified_planner_reason
-        ? el("div", { class: "approval-reason" }, "Model's reason (unverified): " + review.unverified_planner_reason)
+        ? el("p", { class: "approval-reason" }, "The model's reason, not verified: " + review.unverified_planner_reason)
         : null);
 
-    const card = el("div", { class: "approval-card" + (a.status === "pending" ? " card-pending" : "") },
+    const card = el("article", { class: "approval-card " + a.status + (a.status === "pending" ? " card-pending" : "") },
       head, body);
 
     if (a.status !== "pending") return card;
 
-    const nameIn = el("input", { placeholder: "Your name", maxlength: 60, "data-key": a.id + "n" });
-    const passIn = el("input", { type: "password", placeholder: "Password", "data-key": a.id + "p" });
-    const confIn = el("input", { placeholder: "Type yes to confirm", "data-key": a.id + "c" });
-    const noteEl = el("p", { class: "decide-err" });
+    const field = (label, input) => el("label", { class: "field" }, el("span", {}, label), input);
+    const nameIn = el("input", { maxlength: 60, autocomplete: "name", "data-key": a.id + "n" });
+    const passIn = el("input", { type: "password", autocomplete: "current-password", "data-key": a.id + "p" });
+    const confIn = el("input", { placeholder: "yes", autocomplete: "off", "data-key": a.id + "c" });
+    const noteEl = el("p", { class: "decide-err", role: "alert" });
 
     const decide = (decision) => async () => {
       noteEl.textContent = "";
       try {
         await call("/api/approvals/" + a.id,
           { decision, name: nameIn.value, password: passIn.value, confirm: confIn.value });
-        toast(decision === "approve" ? "Approved and queued." : "Rejected.", decision === "approve" ? "ok" : "warn");
+        toast(decision === "approve" ? "Approved. The message is queued to send." : "Rejected. Nothing will be sent.", decision === "approve" ? "ok" : "warn");
         lastView = ""; refresh();
       } catch (err) { noteEl.textContent = err.message; }
     };
 
     card.append(el("div", { class: "approval-decide" },
-      nameIn, passIn, confIn,
-      el("button", { class: "btn primary sm", onclick: decide("approve") }, "Approve"),
-      el("button", { class: "btn danger sm",  onclick: decide("reject")  }, "Reject"),
+      field("Your name", nameIn), field("Password", passIn), field("Type yes to confirm", confIn),
+      el("div", { class: "approval-buttons" },
+        el("button", { class: "btn primary", type: "button", onclick: decide("approve") }, "Approve and send"),
+        el("button", { class: "btn ghost", type: "button", onclick: decide("reject") }, "Reject")),
       noteEl));
 
     return card;
@@ -868,154 +937,168 @@ function approvals(view) {
   $("count").hidden = !pending;
   $("count").textContent = pending;
 
+  approvalVendors = view.vendor_info || {};
   const cards = view.approvals.map(approvalCard);
   keepTyped($("approvals"), cards);
 
   const rule3Banner = el("div", { class: "rule3-banner" },
-    el("div", { class: "r3b-icon" }),
+    el("div", { class: "r3b-icon", "aria-hidden": "true" }),
     el("div", { class: "r3b-text" },
-      el("strong", {}, "Rule 3 — Human approval required"),
-      el("span", {}, "Every irreversible action (POs, fees, notices, commitments) must be approved by a human. The AI may only propose.")),
-    el("div", { class: "r3b-cli" },
-      el("span", { class: "r3b-cli-label" }, "CLI approval"),
-      el("code", {}, "python -m overseer.approve")));
+      el("strong", {}, "Nothing irreversible leaves without you"),
+      el("span", {}, "Orders, fees, notices and commitments stop here. The models can only propose them, and text inside a vendor email can never approve them.")),
+    null);
 
   $("approvals").replaceChildren(
     rule3Banner,
     ...(cards.length
       ? cards
-      : [el("div", { class: "card" }, el("p", { class: "dim" }, "Nothing needs your approval."))]));
+      : [el("div", { class: "card empty-state" }, el("p", {}, "Nothing is waiting for you. New requests appear here as the job runs."))]));
 }
 
 // ── MESSAGES TAB ──────────────────────────────────────────────────────────────
 
-function messages(view) {
-  const statusKind = { sent: "ok", failed: "bad", pending: "warn" };
-  const rows = view.sent.map((m) =>
-    el("div", { class: "msg-row" },
-      el("span", { class: "msg-type" }, m.action_type.replaceAll("_", " ")),
-      el("div", { class: "msg-info" },
-        el("div", { class: "msg-to" }, m.recipient),
-        el("div", { class: "msg-text" }, m.payload.message || JSON.stringify(m.payload))),
-      tag(m.status, statusKind[m.status] || "warn")));
+const MESSAGE_KIND = { send_rfi: "Question", send_notice: "Notice", send_po: "Purchase order", send_email: "Email" };
 
+function messages(view) {
+  approvalVendors = view.vendor_info || approvalVendors;
+  const statusWord = { sent: "Delivered", failed: "Failed", pending: "Queued" };
+  const statusKind = { sent: "ok", failed: "bad", pending: "warn" };
+  const rows = [...view.sent].reverse().map((m) => {
+    const code = vendorByEmail(m.recipient);
+    const when = m.sent_at ? new Date(m.sent_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+    return el("article", { class: "msg-row" },
+      el("header", { class: "msg-head" },
+        el("span", { class: "msg-to" }, code ? vendorName(code) : m.recipient),
+        el("span", { class: "msg-type" }, MESSAGE_KIND[m.action_type] || m.action_type.replaceAll("_", " ")),
+        el("span", { class: "msg-when" }, when),
+        tag(statusWord[m.status] || m.status, statusKind[m.status] || "warn")),
+      el("p", { class: "msg-addr" }, m.recipient),
+      el("p", { class: "msg-text" }, (m.payload || {}).message || "No message text."));
+  });
   $("messages").replaceChildren(
-    el("h2", { class: "section" }, "Outbox"),
-    rows.length
-      ? el("div", { class: "card", style: "padding:0;overflow:hidden;" },
-          el("div", { class: "msg-list" }, ...rows))
-      : emptyMsg("No messages sent yet."));
+    el("div", { class: "page-head" },
+      el("h2", { class: "section" }, "Messages"),
+      el("p", { class: "page-sub" }, "Everything Overseer has sent. Each message goes out once, even if the job is stopped and resumed.")),
+    rows.length ? el("div", { class: "msg-list" }, ...rows)
+                : el("div", { class: "card empty-state" }, el("p", {}, "Nothing sent yet. Questions to vendors appear here as the job runs.")));
 }
 
 // ── EVIDENCE TAB ──────────────────────────────────────────────────────────────
 
+const FIELD_NAMES = {
+  sub_supplier: "Sub-supplier", lead_time_weeks: "Lead time", delivery_date: "Delivery date",
+  total_price_inr: "Total price", revised_price_inr: "Revised price", payment_terms: "Payment terms",
+  quote_validity_days: "Quote valid for", price_change_clause: "Price change clause",
+  site_delivery_date: "Site delivery date", warranty_months: "Warranty", storage_limit_months: "Storage limit",
+  extension_notice_days: "Extension notice",
+};
+const FIELD_UNITS = { lead_time_weeks: "weeks", quote_validity_days: "days", warranty_months: "months",
+  storage_limit_months: "months", extension_notice_days: "days before the limit" };
+const fieldName = (f) => FIELD_NAMES[f] || f.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+const shortVendor = (code) => vendorName(code).replace(/\s+(Pvt\.\s*)?Ltd\.?$/i, "");
+
+function factValue(f) {
+  const v = String(f.value);
+  if (/_inr$/.test(f.field) && /^\d+$/.test(v)) return "INR " + Number(v).toLocaleString("en-IN");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return longDate(v);
+  if (FIELD_UNITS[f.field] && /^\d+$/.test(v)) return `${v} ${FIELD_UNITS[f.field]}`;
+  return v.charAt(0).toUpperCase() + v.slice(1);
+}
+
 function factStatus(f) {
-  if (f.superseded_by)                        return { label: "CONFLICT", cls: "fs-conflict" };
-  if (!f.source_text || !f.source_text.trim()) return { label: "MISSING",  cls: "fs-missing"  };
-  if (f.field.includes("sub_supplier") || f.field.includes("sub-supplier")) return { label: "X-RAY", cls: "fs-xray" };
-  return { label: "MATCH", cls: "fs-match" };
+  if (f.superseded_by)                         return { label: "Replaced by a later document", cls: "fs-conflict" };
+  if (!f.source_text || !f.source_text.trim()) return { label: "No source sentence", cls: "fs-missing" };
+  if (f.field === "sub_supplier")              return { label: "Supplier link", cls: "fs-xray" };
+  return { label: "Checked against the file", cls: "fs-match" };
 }
 
 function evidence(view) {
+  approvalVendors = view.vendor_info || approvalVendors;
   const facts = view.facts || [];
   const vendors = [...new Set(facts.map((f) => f.vendor))].sort();
-
-  let activeVendor = null;
-  let showConflicts = false;
-
-  const tableWrap = el("div", {});
+  let activeVendor = null, showConflicts = false;
+  const list = el("div", {});
 
   function rebuild() {
-    const filtered = facts.filter((f) => {
-      if (activeVendor && f.vendor !== activeVendor) return false;
-      if (showConflicts && !f.superseded_by)         return false;
-      return true;
-    });
-
-    const rows = filtered.map((f) => {
-      const st = factStatus(f);
-      return el("tr", {},
-        el("td", {},
-          el("span", { class: "vendor-pill" }, f.vendor.replace("TEST-VENDOR-", "V-"))),
-        el("td", { class: "fact-doc" }, f.doc_name),
-        el("td", { class: "fact-field" }, f.field),
-        el("td", { class: "fact-value" }, f.value),
-        el("td", {},
-          el("div", { class: "fact-status-row" },
-            el("span", { class: "fact-status " + st.cls }, st.label),
-            el("span", { class: "src-quote" }, f.source_text || "—"))));
-    });
-
-    tableWrap.replaceChildren(
-      rows.length
-        ? el("div", { class: "scroll" },
-            el("table", {},
-              el("thead", {},
-                el("tr", {},
-                  el("th", {}, "Vendor"),
-                  el("th", {}, "Document"),
-                  el("th", {}, "Field"),
-                  el("th", {}, "Value"),
-                  el("th", {}, "Status / Source (Rule 7)"))),
-              el("tbody", {}, ...rows)))
-        : emptyMsg("No facts match the filter."));
+    const shown = facts.filter((f) => (!activeVendor || f.vendor === activeVendor) && (!showConflicts || f.superseded_by));
+    list.replaceChildren(shown.length
+      ? el("div", { class: "fact-list" }, ...shown.map((f) => {
+          const st = factStatus(f);
+          return el("article", { class: "fact-row" + (f.superseded_by ? " replaced" : "") },
+            el("div", { class: "fact-main" },
+              el("p", { class: "fact-field" }, fieldName(f.field)),
+              el("p", { class: "fact-value" }, factValue(f)),
+              el("p", { class: "fact-vendor" }, shortVendor(f.vendor)),
+              el("span", { class: "fact-status " + st.cls }, st.label)),
+            el("figure", { class: "fact-source" },
+              el("blockquote", { class: "doc-quote" }, f.source_text || "No source sentence"),
+              el("figcaption", {}, f.doc_name)));
+        }))
+      : el("div", { class: "card empty-state" }, el("p", {}, facts.length ? "No facts match this filter." : "No facts yet. They appear as Overseer reads each document.")));
   }
 
-  function filterBtn(label, active, onclick) {
-    return el("button", {
-      class: "ffb" + (active ? " ffb-active" : ""),
-      onclick,
-    }, label);
-  }
-
-  const filterBar = el("div", { class: "facts-filter-bar" });
-
+  const filterBar = el("div", { class: "facts-filter-bar", role: "group", "aria-label": "Filter facts" });
+  const chip = (label, on, onclick) => el("button", { class: "ffb" + (on ? " ffb-active" : ""), type: "button", "aria-pressed": String(on), onclick }, label);
   function rebuildFilterBar() {
+    const conflicts = facts.filter((f) => f.superseded_by).length;
     filterBar.replaceChildren(
-      filterBtn("All", !activeVendor && !showConflicts, () => { activeVendor = null; showConflicts = false; rebuildFilterBar(); rebuild(); }),
-      filterBtn("Conflicts", showConflicts, () => { showConflicts = !showConflicts; activeVendor = null; rebuildFilterBar(); rebuild(); }),
-      ...vendors.map((v) =>
-        filterBtn(v.replace("TEST-VENDOR-", "V-"), activeVendor === v,
-          () => { activeVendor = activeVendor === v ? null : v; showConflicts = false; rebuildFilterBar(); rebuild(); })));
+      chip("All vendors", !activeVendor && !showConflicts, () => { activeVendor = null; showConflicts = false; rebuildFilterBar(); rebuild(); }),
+      ...vendors.map((v) => chip(shortVendor(v), activeVendor === v,
+        () => { activeVendor = activeVendor === v ? null : v; showConflicts = false; rebuildFilterBar(); rebuild(); })),
+      ...(conflicts ? [chip(`Replaced (${conflicts})`, showConflicts, () => { showConflicts = !showConflicts; activeVendor = null; rebuildFilterBar(); rebuild(); })] : []));
   }
-
   rebuildFilterBar();
   rebuild();
 
   $("evidence").replaceChildren(
-    el("div", { class: "facts-header" },
-      el("h2", { class: "section", style: "margin:0" }, "Extracted Facts"),
-      el("span", { class: "dim small" }, facts.length + " facts · every row has an exact source quote")),
+    el("div", { class: "page-head" },
+      el("h2", { class: "section" }, "Evidence"),
+      el("p", { class: "page-sub" }, `${facts.length} facts from the vendors' documents. Each one shows the sentence it came from, and Overseer checks that sentence is really in the file.`)),
     filterBar,
-    tableWrap);
+    list);
 }
 
 // ── ACTIVITY / AUDIT LOG TAB ──────────────────────────────────────────────────
 
 const ACT_META = {
-  proposal:      { label: "Action proposed",       who: "Overseer AI",     kind: "proposal" },
-  fact:          { label: "Fact extracted",         who: "Overseer AI",     kind: "fact" },
-  warning:       { label: "Risk identified",        who: "Overseer AI",     kind: "warning" },
-  clock:         { label: "Deadline computed",      who: "Overseer AI",     kind: "clock" },
-  xray:          { label: "Shared supplier found",  who: "Overseer AI",     kind: "xray" },
-  trigger:       { label: "Clock event triggered",  who: "System",          kind: "trigger" },
-  schedule:      { label: "Schedule assessed",      who: "Overseer AI",     kind: "schedule" },
-  refused:       { label: "Unsafe input blocked",   who: "Security filter", kind: "refused" },
-  withdrawn:     { label: "Notice withdrawn",       who: "System",          kind: "withdrawn" },
-  chatbot_email: { label: "Email sent",             who: "User via chat",   kind: "chatbot_email" },
+  proposal:      { label: "Action proposed",            who: "Overseer",  kind: "proposal" },
+  fact:          { label: "Fact read from a document",  who: "Overseer",  kind: "fact" },
+  fact_refused:  { label: "Fact not accepted",          who: "Check",     kind: "refused" },
+  warning:       { label: "Risk found",                 who: "Overseer",  kind: "warning" },
+  clock:         { label: "Deadline updated",           who: "Overseer",  kind: "clock" },
+  xray:          { label: "Shared supplier found",      who: "Overseer",  kind: "xray" },
+  trigger:       { label: "Project date changed",       who: "Project",   kind: "trigger" },
+  schedule:      { label: "Schedule checked",           who: "Overseer",  kind: "schedule" },
+  forecast:      { label: "Delivery forecast",          who: "Overseer",  kind: "schedule" },
+  refused:       { label: "Request blocked",            who: "Check",     kind: "refused" },
+  conflict:      { label: "Fact replaced",              who: "Overseer",  kind: "warning" },
+  withdrawn:     { label: "Request withdrawn",          who: "Overseer",  kind: "withdrawn" },
+  job_started:   { label: "Job started",                who: "Person",    kind: "trigger" },
+  chatbot_email: { label: "Email drafted",              who: "Person",    kind: "chatbot_email" },
 };
 
+// Server log lines use codes; show them in words without changing what they say.
+function readableDetail(text) {
+  return String(text)
+    .replace(/TEST-VENDOR-[A-F]/g, (c) => shortVendor(c))
+    .replace(/\bneeds_approval\b/g, "waiting for approval")
+    .replace(/\b(send_\w+)\b/g, (w) => (ACTION_WORDS[w] || w).toLowerCase())
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) => shortDate(d))
+    .replace(/\b([a-z]+(?:_[a-z]+)+)\b/g, (w) => FIELD_NAMES[w] ? FIELD_NAMES[w].toLowerCase() : w.replaceAll("_", " "));
+}
+
 function activity(view) {
+  approvalVendors = view.vendor_info || approvalVendors;
   const typeOpts = ["", ...Object.keys(ACT_META)];
 
   const typeSel = el("select", { class: "audit-filter-select" },
     ...typeOpts.map((t) => {
-      const o = el("option", { value: t }, t ? (ACT_META[t]?.label || t) : "All action types");
+      const o = el("option", { value: t }, t ? (ACT_META[t]?.label || t) : "All activity");
       if (t === actFilter.type) o.setAttribute("selected", "");
       return o;
     }));
   const textIn = el("input", { class: "audit-filter-input",
-    placeholder: "Search details…", value: actFilter.text });
+    placeholder: "Search", "aria-label": "Search activity", value: actFilter.text });
 
   typeSel.addEventListener("change", () => { actFilter.type = typeSel.value; rebuild(); });
   textIn.addEventListener("input",   () => { actFilter.text = textIn.value;  rebuild(); });
@@ -1026,27 +1109,27 @@ function activity(view) {
     const q = actFilter.text.toLowerCase();
     const filtered = view.log.filter((r) =>
       (!actFilter.type || r.action === actFilter.type) &&
-      (!q || r.detail.toLowerCase().includes(q)));
+      (!q || (readableDetail(r.detail) + " " + (ACT_META[r.action] || {}).label).toLowerCase().includes(q)));
     feedEl.replaceChildren(
       ...(filtered.length ? filtered.map((r) => {
-        const m = ACT_META[r.action] || { label: r.action, who: "System", kind: "default" };
+        const m = ACT_META[r.action] || { label: r.action.replaceAll("_", " "), who: "Overseer", kind: "default" };
         return el("div", { class: "audit-row" },
           el("div", { class: "audit-icon " + m.kind }),
-          el("div", { class: "audit-day" }, r.day > 0 ? "Day " + r.day : "—"),
+          el("div", { class: "audit-day" }, r.day > 0 ? "Day " + r.day : "Setup"),
           el("div", { class: "audit-body" },
             el("div", { class: "audit-label" }, m.label),
-            el("div", { class: "audit-detail" }, r.detail)),
+            el("div", { class: "audit-detail" }, readableDetail(r.detail))),
           el("div", { class: "audit-who" }, m.who));
-      }) : [emptyMsg("No entries match the filter.")]));
+      }) : [el("p", { class: "audit-empty" }, "Nothing matches this filter.")]));
   }
 
   rebuild();
 
   $("activity").replaceChildren(
-    el("h2", { class: "section" }, "Audit Log"),
-    el("div", { class: "audit-filters" },
-      el("span", { class: "audit-count" }, view.log.length + " entries"),
-      typeSel, textIn),
+    el("div", { class: "page-head" },
+      el("h2", { class: "section" }, "Activity"),
+      el("p", { class: "page-sub" }, `Everything Overseer did, day by day. ${view.log.length} entries, newest first.`)),
+    el("div", { class: "audit-filters" }, typeSel, textIn),
     feedEl);
 }
 
@@ -1059,7 +1142,7 @@ function chatDraftCard(draft, msgList) {
       el("span", { class: "dim small" }, "A person approves before it is sent")),
     el("div", { class: "chat-draft-field" },
       el("span", { class: "chat-draft-key" }, "To"),
-      el("span", {}, draft.to_name + " — " + (draft.to_email || "no vendor chosen"))),
+      el("span", {}, draft.to_name + ", " + (draft.to_email || "no vendor chosen"))),
     el("div", { class: "chat-draft-field" },
       el("span", { class: "chat-draft-key" }, "Subject"),
       el("span", {}, draft.subject)),
@@ -1075,7 +1158,7 @@ function chatDraftCard(draft, msgList) {
       const res = await call("/api/chat/email", { draft, job_id: job });
       const cls = res.ok ? "" : " chat-err-bubble";
       const result = el("div", { class: "chat-msg assistant" },
-        el("div", { class: "chat-bubble" + cls }, (res.ok ? "✓ " : "✗ ") + res.detail));
+        el("div", { class: "chat-bubble" + cls }, res.detail));
       card.closest(".chat-msg").after(result);
       card.closest(".chat-msg").remove();
       toast(res.ok ? "Sent to Approvals." : res.detail, res.ok ? "ok" : "warn");
@@ -1098,15 +1181,13 @@ function chatDraftCard(draft, msgList) {
 
 function initChatTab() {
   const msgList = el("div", { class: "chat-messages" });
-  msgList.append(el("div", { class: "chat-msg assistant" },
-    el("div", { class: "chat-bubble" },
-      "Hello! I'm Overseer, your procurement AI for Project Helix.\n"
-    + "Ask about deadlines, vendor facts, pending approvals,\n"
-    + "or say 'send email to [vendor name]' to draft a message.\n"
-    + "You can also speak your question or attach an image.")));
+  msgList.append(el("div", { class: "chat-empty" },
+    el("p", { class: "chat-empty-title" }, "Ask about this job"),
+    el("p", {}, "Answers come from the job's documents and facts. To write to a vendor, say \u201cemail Meridian about the delivery date\u201d. Drafts go to Approvals before anything is sent.")));
 
   const input   = el("input", { class: "chat-input",
-    placeholder: "Ask about the project, or draft a vendor email…",
+    placeholder: "Ask a question",
+    "aria-label": "Message",
     autocomplete: "off" });
   const sendBtn = el("button", { class: "btn primary chat-send-btn" }, "Send");
 
@@ -1140,7 +1221,7 @@ function initChatTab() {
 
   const imgBtn = el("button", {
     class: "chat-toolbar-btn",
-    title: "Attach image — vision model will analyze it",
+    title: "Attach a photo",
     type: "button",
   });
   imgBtn.append(icon(["rect", { x: "3", y: "3", width: "18", height: "18", rx: "3" }],
@@ -1161,7 +1242,7 @@ function initChatTab() {
     msgList.append(el("div", { class: "chat-msg user" }, userBubble));
 
     const thinking = el("div", { class: "chat-msg assistant" },
-      el("div", { class: "chat-bubble chat-thinking" }, "Analyzing image…"));
+      el("div", { class: "chat-bubble chat-thinking" }, "Reading the photo…"));
     msgList.append(thinking);
     msgList.scrollTop = msgList.scrollHeight;
     sendBtn.disabled = imgBtn.disabled = input.disabled = true;
@@ -1214,7 +1295,7 @@ function initChatTab() {
 
   const micBtn = el("button", {
     class: "chat-toolbar-btn",
-    title: "Hold to record — click once to start, again to stop and transcribe",
+    title: "Record a voice note",
     type: "button",
   });
   micBtn.append(icon(["rect", { x: "9", y: "2", width: "6", height: "12", rx: "3" }],
@@ -1225,8 +1306,8 @@ function initChatTab() {
   function setMicRecording(on) {
     voiceRecording = on;
     micBtn.classList.toggle("chat-toolbar-btn--recording", on);
-    micBtn.title = on ? "Recording… click to stop and send" : "Click to record voice — transcribed locally (no internet needed)";
-    input.placeholder = on ? "Recording…  click mic to stop" : "Ask about the project, or draft a vendor email…";
+    micBtn.title = on ? "Stop recording" : "Record a voice note";
+    input.placeholder = on ? "Recording. Click the microphone to stop" : "Ask a question";
   }
 
   async function startRecording() {
@@ -1276,7 +1357,7 @@ function initChatTab() {
         thinking.remove();
 
         if (res.action === "no_speech") {
-          toast("No speech detected — try again.", "warn");
+          toast("No speech heard. Try again.", "warn");
         } else {
           // Show transcript as the user's message
           if (res.transcript) {
@@ -1451,15 +1532,12 @@ function initChatTab() {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
   });
 
-  const chips = ["What are the upcoming deadlines?", "Show vendor facts",
-                 "What's pending approval?", "What's the project status?"];
+  const chips = ["Which deadlines are coming up?", "Which vendors are at risk?",
+                 "What is waiting for approval?", "Summarise the project"];
 
   $("chat").replaceChildren(
-    el("h2", { class: "section" }, "AI Assistant"),
-    el("p", { class: "dim small" },
-      "Ask about project status, deadlines, vendors, or draft a vendor email. "
-      + "Use the mic for voice, the image icon to analyze a document image, "
-      + "or the paperclip to submit a vendor document for AI processing (requires manager approval)."),
+    el("div", { class: "page-head" },
+      el("h2", { class: "section" }, "Assistant")),
     el("div", { class: "chat-chips" },
       ...chips.map((c) => el("button", { class: "chip",
         onclick: () => { input.value = c; send(); } }, c))),
@@ -1480,145 +1558,121 @@ function initChatTab() {
 
 // ── NOTIFICATION ROW ─────────────────────────────────────────────────────────
 
+let notifOpen = false;
+
+// The bell shows a dot when something needs a person; the row opens on click.
 function buildNotifRow(view) {
   const row = $("notif-row");
   if (!row) return;
   const items = [];
   const st = view.status || {};
-
   const pendingCount = (view.approvals || []).filter((a) => a.status === "pending").length;
-  if (pendingCount > 0) {
-    items.push({ title: `${pendingCount} Pending Approval${pendingCount > 1 ? "s" : ""}`,
-      desc: "Action required from you", cls: "orange" });
-  }
+  if (pendingCount > 0)
+    items.push({ title: `${pendingCount} approval${pendingCount > 1 ? "s" : ""} waiting`, desc: "Nothing is sent until you decide", cls: "gate", tab: "approvals" });
   const fired = (st.clocks || []).filter((c) => c.status === "fired").length;
-  if (fired > 0) {
-    items.push({ title: `${fired} Deadline${fired > 1 ? "s" : ""} Fired`,
-      desc: "Requires immediate action", cls: "red" });
-  }
+  if (fired > 0)
+    items.push({ title: `${fired} deadline clock${fired > 1 ? "s" : ""} triggered`, desc: "Each one needs a reply or a notice", cls: "red", panel: "clocks" });
   const atRisk = (st.at_risk || []).length;
-  if (atRisk > 0) {
-    items.push({ title: `${atRisk} Vendor${atRisk > 1 ? "s" : ""} at Risk`,
-      desc: "Delivery may be delayed", cls: "orange" });
-  }
-  if (!items.length) {
-    row.hidden = true; return;
-  }
-  row.hidden = false;
-  row.replaceChildren(...items.map((n) => {
-    const card = el("div", { class: "notif-card " + n.cls },
-      el("div", { class: "notif-dot" }),
-      el("div", { class: "notif-body" },
-        el("div", { class: "notif-title" }, n.title),
-        el("div", { class: "notif-desc"  }, n.desc)),
-      el("button", { class: "notif-dismiss", title: "Dismiss" }, "×"));
-    card.querySelector(".notif-dismiss").addEventListener("click", () => card.remove());
-    return card;
-  }));
+  if (atRisk > 0)
+    items.push({ title: `${atRisk} vendor${atRisk > 1 ? "s" : ""} at risk`, desc: "Delivery may be late", cls: "orange", panel: "risk" });
+  $("notif-count").hidden = !items.length;
+  row.hidden = !notifOpen || !items.length;
+  row.replaceChildren(...items.map((n) => el("button", {
+    class: "notif-card " + n.cls, type: "button",
+    onclick: () => { notifOpen = false; row.hidden = true; if (n.tab) showTab(n.tab); else { showTab("overview"); openPanel(n.panel); } },
+  },
+    el("div", { class: "notif-dot" }),
+    el("div", { class: "notif-body" },
+      el("div", { class: "notif-title" }, n.title),
+      el("div", { class: "notif-desc" }, n.desc)))));
 }
 
+document.addEventListener("DOMContentLoaded", () => {
+  $("notif-btn").addEventListener("click", () => {
+    notifOpen = !notifOpen;
+    $("notif-row").hidden = !notifOpen || !$("notif-row").children.length;
+    $("notif-btn").setAttribute("aria-expanded", String(notifOpen));
+  });
+});
+
 // ── ADMIN TAB ─────────────────────────────────────────────────────────────────
+
+// Shows a one-time sign-in link the admin passes on to the person.
+function showLinkDialog(title, intro, link) {
+  const dlg = el("dialog", { class: "dialog" });
+  const field = el("input", { readonly: "", value: link, "aria-label": "Sign-in link" });
+  const copy = el("button", { class: "btn primary", type: "button", onclick: async () => {
+    try { await navigator.clipboard.writeText(link); copy.textContent = "Copied"; }
+    catch (_) { field.select(); }
+  } }, "Copy link");
+  dlg.append(el("form", { method: "dialog" },
+    el("h2", {}, title), el("p", { class: "dialog-intro" }, intro),
+    el("div", { class: "field" }, field),
+    el("div", { class: "dialog-actions" }, el("button", { class: "btn ghost", value: "done" }, "Done"), copy)));
+  dlg.addEventListener("close", () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  field.select();
+}
 
 async function renderAdminTab() {
   const pane = $("admin");
   if (!pane) return;
-  pane.replaceChildren(el("p", { class: "dim small" }, "Loading…"));
   let data;
-  try {
-    data = await call("/api/admin/users");
-  } catch (err) {
-    pane.replaceChildren(el("p", { class: "err-msg" }, err.message));
-    return;
-  }
-  const users  = data.users  || [];
-  const tree   = data.tree   || [];
-  const counts = { admin: 0, manager: 0, junior: 0 };
-  for (const u of users) counts[u.role] = (counts[u.role] || 0) + 1;
+  try { data = await call("/api/admin/users"); }
+  catch (err) { pane.replaceChildren(el("p", { class: "err-msg" }, err.message)); return; }
+  const users = data.users || [];
+  const byId = Object.fromEntries(users.map((u) => [u.id, u]));
+  const ROLE = { admin: "Admin", manager: "Manager", junior: "Junior" };
+  const order = { admin: 0, manager: 1, junior: 2 };
 
-  // Overview tiles
-  const overview = el("div", { class: "admin-overview" },
-    statTile("Total users", users.length),
-    statTile("Admins",      counts.admin,   ""),
-    statTile("Managers",    counts.manager, ""),
-    statTile("Juniors",     counts.junior,  ""));
-
-  // Org tree
-  function buildNode(node) {
-    const roleBadge = el("span", { class: "org-role-badge " + node.role }, node.role);
-    const created   = el("span", { class: "org-created" }, node.created_at ? node.created_at.slice(0, 10) : "");
-    const actions   = el("div", { class: "org-actions" });
-
-    const resetBtn = el("button", { class: "btn ghost xs" }, "Reset link");
-    resetBtn.addEventListener("click", async () => {
-      try {
-        const r = await call("/api/admin/users/" + node.id + "/reset-token", {});
-        const link = location.origin + r.setup_url;
-        toast("New link: " + link, "ok");
-      } catch (e) { toast(e.message, "err"); }
-    });
-
-    const delBtn = el("button", { class: "btn danger xs" }, "Remove");
-    delBtn.addEventListener("click", async () => {
-      if (!confirm("Delete user '" + node.username + "'?")) return;
-      try {
-        await callDEL("/api/admin/users/" + node.id);
-        toast("User deleted.", "ok");
-        renderAdminTab();
-      } catch (e) { toast(e.message, "err"); }
-    });
-    actions.append(resetBtn, delBtn);
-
-    const li = el("li", {},
-      el("span", { class: "org-username" }, node.username),
-      roleBadge, created, actions);
-
-    if (node.children && node.children.length) {
-      li.append(el("ul", {}, ...node.children.map(buildNode)));
-    }
-    return li;
-  }
-
-  const treeEl = el("div", { class: "org-tree" },
-    el("h2", { class: "section" }, "Organisational Hierarchy"),
-    el("ul", {}, ...tree.map(buildNode)));
-
-  // Create user form
-  const unIn  = el("input", { placeholder: "Username", autocomplete: "off" });
-  const roleIn = el("select", {},
-    el("option", { value: "junior" },  "Junior"),
-    el("option", { value: "manager" }, "Manager"),
-    el("option", { value: "admin" },   "Admin"));
-  const repIn = el("select", {},
-    el("option", { value: "" }, "— None (admin only) —"),
-    ...users.map((u) => el("option", { value: u.id }, u.username + " (" + u.role + ")")));
-  const createNote = el("div", { class: "form-note" });
-  const createBtn  = el("button", { class: "btn primary sm" }, "Create user");
-
-  createBtn.addEventListener("click", async () => {
-    createNote.textContent = "";
-    try {
-      const res = await call("/api/admin/users", {
-        username:   unIn.value.trim(),
-        role:       roleIn.value,
-        reports_to: repIn.value || null,
-      });
-      const link = location.origin + res.setup_url;
-      createNote.replaceChildren(
-        el("div", {}, "User created!"),
-        el("div", { class: "setup-link" }, link));
-      unIn.value = "";
-      renderAdminTab();
-    } catch (e) { createNote.textContent = e.message; }
+  const rows = [...users].sort((x, y) => order[x.role] - order[y.role] || x.username.localeCompare(y.username)).map((u) => {
+    const me = u.username === currentUser.username;
+    return el("tr", {},
+      el("td", {}, el("div", { class: "person" },
+        el("span", { class: "user-avatar sm", "aria-hidden": "true" }, u.username[0].toUpperCase()),
+        el("span", {}, u.username, me ? el("span", { class: "dim" }, " (you)") : null))),
+      el("td", {}, el("span", { class: "role-pill " + u.role }, ROLE[u.role] || u.role)),
+      el("td", {}, u.reports_to && byId[u.reports_to] ? byId[u.reports_to].username : "\u2014"),
+      el("td", { class: "dim" }, u.created_at ? shortDate(u.created_at.slice(0, 10)) : ""),
+      el("td", { class: "row-actions" },
+        el("button", { class: "btn ghost xs", type: "button", onclick: async () => {
+          try {
+            const r = await call("/api/admin/users/" + u.id + "/reset-token", {});
+            showLinkDialog("New sign-in link for " + u.username, "Send this link to " + u.username + ". It lets them set a new password once.", location.origin + r.setup_url);
+          } catch (e) { toast(e.message, "err"); }
+        } }, "New sign-in link"),
+        me ? null : el("button", { class: "btn ghost xs danger-text", type: "button", onclick: async () => {
+          if (!await askConfirm("Remove " + u.username + "?", "They can no longer sign in. Their past decisions stay in the activity log.", "Remove")) return;
+          try { await callDEL("/api/admin/users/" + u.id); toast(u.username + " removed.", "ok"); renderAdminTab(); }
+          catch (e) { toast(e.message, "err"); }
+        } }, "Remove")));
   });
 
-  const form = el("div", { class: "admin-form" },
-    el("h3", {}, "Create new user"),
-    el("div", { class: "form-row" }, unIn, roleIn, repIn),
-    createBtn, createNote);
+  async function addPerson() {
+    const v = await askForm({ title: "Add a person", submit: "Add person", fields: [
+      { name: "username", label: "Username", required: true, max: 40 },
+      { name: "role", label: "Role", options: [["junior", "Junior: views the jobs given to them"], ["manager", "Manager: runs projects and approves"], ["admin", "Admin: manages people"]] },
+      { name: "reports_to", label: "Reports to", options: [["", "Nobody"], ...users.filter((u) => u.role !== "junior").map((u) => [u.id, u.username + " (" + ROLE[u.role] + ")"])] },
+    ] });
+    if (!v || !v.username) return;
+    try {
+      const res = await call("/api/admin/users", { username: v.username, role: v.role, reports_to: v.reports_to || null });
+      await renderAdminTab();
+      showLinkDialog(v.username + " is added", "Send them this link to set their password. It works once.", location.origin + res.setup_url);
+    } catch (e) { toast(e.message, "err"); }
+  }
 
   pane.replaceChildren(
-    el("h2", { class: "section" }, "Administration"),
-    overview, treeEl, form);
+    el("div", { class: "page-head page-head-row" },
+      el("div", {},
+        el("h2", { class: "section" }, "Team"),
+        el("p", { class: "page-sub" }, `${users.length} people. Managers run projects and approve actions. Juniors see the jobs they are given.`)),
+      el("button", { class: "btn primary", type: "button", onclick: addPerson }, "Add person")),
+    el("div", { class: "table-card" },
+      el("table", { class: "people" },
+        el("thead", {}, el("tr", {}, ...["Name", "Role", "Reports to", "Added", ""].map((h) => el("th", {}, h)))),
+        el("tbody", {}, ...rows))));
 }
 
 // ── VENDORS AND FILE TYPES ───────────────────────────────────────────────────
@@ -1636,10 +1690,10 @@ function render(view) {
   $("progress-fill").classList.toggle("running", view.running);
   $("prog-label").textContent = `${view.days_done}/${view.days}`;
   $("state").textContent =
-    view.running          ? `Running day ${view.days_done}…`
-    : view.days_done === view.days ? "Finished ✓"
-    : view.stopped_by_you ? "Killed — press Resume to continue"
-    : `Stopped at day ${view.days_done}`;
+    view.running          ? `Running, day ${view.days_done + 1}`
+    : view.days_done === view.days ? "Finished"
+    : view.stopped_by_you ? "Stopped. Resume picks up where it left off"
+    : `Paused at day ${view.days_done}`;
   $("resume").hidden = view.running || view.days_done === view.days || !view.job.can_manage;
   $("stop").disabled  = !view.running || !view.job.can_manage;
   $("problem").textContent = view.problem || "";
@@ -1671,7 +1725,7 @@ async function refresh() {
     const view = await call("/api/jobs/" + encodeURIComponent(job) + (day ? "?day=" + day : ""));
     if (view.job) render(view);
     else {
-      $("state").textContent   = view.running ? "Starting…" : "Could not start";
+      $("state").textContent   = view.running ? "Starting" : "Could not start";
       $("problem").textContent = view.problem || "";
       $("stop").disabled       = !view.running;
     }
@@ -1769,7 +1823,7 @@ $("resume").addEventListener("click", async () => {
 $("stop").addEventListener("click", async () => {
   try {
     await call("/api/jobs/" + encodeURIComponent(job) + "/stop", {});
-    toast("Process killed. Resume with Start.", "warn");
+    toast("Job stopped. Resume continues from the last finished day.", "warn");
     refresh();
   } catch (err) { $("problem").textContent = err.message; }
 });
@@ -1818,7 +1872,7 @@ function renderProjectSelector() {
   const sel = $("project-select");
   if (!sel) return;
   const prev = sel.value;
-  sel.replaceChildren(el("option", { value: "" }, "— select a project —"));
+  sel.replaceChildren(el("option", { value: "" }, "All jobs"));
   allProjects.forEach((p) => {
     sel.appendChild(el("option", { value: p.id }, p.name));
   });
@@ -1835,7 +1889,6 @@ function updateProjectActions() {
   const pid = $("project-select") ? $("project-select").value : "";
   activeProjectId = pid || null;
   const canEdit = currentUser.role === "admin" || currentUser.role === "manager";
-  if ($("project-actions")) $("project-actions").hidden = !(pid && canEdit);
 }
 
 $("project-select").addEventListener("change", async (e) => {
@@ -1850,38 +1903,7 @@ $("project-select").addEventListener("change", async (e) => {
   renderProjectsTab();
 });
 
-$("new-project-btn").addEventListener("click", () => {
-  const name = prompt("New project name:");
-  if (!name || !name.trim()) return;
-  const desc = prompt("Description (optional):") || "";
-  call("/api/projects", { name: name.trim(), description: desc.trim() })
-    .then(() => { toast("Project created.", "ok"); loadProjects(); })
-    .catch((err) => toast(err.message, "err"));
-});
-
-$("delete-project-btn").addEventListener("click", async () => {
-  if (!activeProjectId) return;
-  const p = allProjects.find((x) => x.id === activeProjectId);
-  if (!confirm("Delete project \"" + (p ? p.name : activeProjectId) + "\" and all its jobs? This cannot be undone.")) return;
-  try {
-    await callDEL("/api/projects/" + encodeURIComponent(activeProjectId));
-    toast("Project deleted.", "warn");
-    activeProjectId = null;
-    await loadProjects();
-    const data = await call("/api/jobs");
-    fillJobs(data.jobs);
-  } catch (err) { toast(err.message, "err"); }
-});
-
-$("manage-members-btn").addEventListener("click", () => {
-  if ($("nav-projects")) {
-    for (const btn of $("tabs").querySelectorAll("button[data-tab]")) {
-      btn.classList.toggle("on", btn.dataset.tab === "projects");
-      $(btn.dataset.tab).hidden = btn.dataset.tab !== "projects";
-    }
-    renderProjectsTab();
-  }
-});
+$("new-project-btn").addEventListener("click", newProject);
 
 function renderProjectsTab() {
   const pane = $("projects");
@@ -1895,15 +1917,20 @@ function renderProjectsTab() {
       onclick() { selectProject(p.id); },
     }, el("strong", {}, p.name),
        el("span", { class: "dim small" }, (p.documents || 0) + " docs · manager: " + p.manager))),
-    canCreate ? el("button", { class: "btn secondary sm", onclick: newProject }, "+ New project") : null);
+    canCreate ? el("button", { class: "btn ghost sm", type: "button", onclick: newProject }, "New project") : null);
 
   pane.replaceChildren(...[
     el("div", { class: "pw-head" }, el("h2", { class: "section" }, "Projects"), agentBadge()),
-    allProjects.length ? list : emptyMsg(canCreate
-      ? "No projects yet. Create one, upload its vendor documents, and the agents will suggest jobs."
-      : "You have not been added to any project yet. Ask your manager."),
+    allProjects.length ? list : el("section", { class: "empty-hero" },
+      el("h3", {}, canCreate ? "Start with a project" : "No project yet"),
+      canCreate
+        ? el("ol", { class: "empty-steps" },
+            el("li", {}, el("strong", {}, "Create the project"), el("span", {}, "Give it a name, like the site or package it covers.")),
+            el("li", {}, el("strong", {}, "Add vendor documents"), el("span", {}, "Submittals, quotes, warranties and emails. PDF, Word or text.")),
+            el("li", {}, el("strong", {}, "Pick a job"), el("span", {}, "Overseer suggests jobs that fit the documents and runs them day by day.")))
+        : el("p", {}, "Your manager adds you to a project. Its jobs then appear here."),
+      canCreate ? el("button", { class: "btn primary", type: "button", onclick: newProject }, "Create project") : null),
     project ? projectWorkspace(project) : (allProjects.length ? emptyMsg("Choose a project above.") : null),
-    !allProjects.length && canCreate ? el("button", { class: "btn primary sm", onclick: newProject }, "+ New project") : null,
   ].filter(Boolean));
 }
 
@@ -1912,30 +1939,19 @@ function selectProject(pid) {
   $("project-select").dispatchEvent(new Event("change"));
 }
 
-function newProject() {
-  const name = prompt("New project name:");
-  if (!name || !name.trim()) return;
-  const desc = prompt("Description (optional):") || "";
-  const body = { name: name.trim(), description: desc.trim() };
-  if (currentUser.role === "admin") {
-    const managers = allUsers.filter((u) => u.role === "manager").map((u) => u.username);
-    const m = managers.length ? prompt("Manager for this project (" + managers.join(", ") + "), or leave empty to manage it yourself:") : "";
-    if (m && m.trim()) body.manager = m.trim();
-  }
-  call("/api/projects", body)
-    .then(async (r) => { toast("Project created. Upload its documents next.", "ok"); await loadProjects(); selectProject(r.id); })
-    .catch((err) => toast(err.message, "err"));
-}
 
 let agentState = null;
 function agentBadge() {
-  const badge = el("span", { class: "pw-agent dim small" }, "Checking local AI…");
+  const badge = el("span", { class: "pw-agent dim small" }, "Checking local models");
   call("/api/agents").then((s) => {
     agentState = s;
-    badge.className = "pw-agent small " + (s.ok ? "ok" : "bad");
+    const demo = /demo/i.test(($("mode") || {}).textContent || "");
+    badge.className = "pw-agent small " + (s.ok ? "ok" : demo ? "warn" : "bad");
     badge.textContent = s.ok
-      ? "● Local AI connected — qwen2.5:14b (planner), gemma4:e4b (specialists), nomic-embed-text"
-      : "● Local AI not ready — " + (s.error || "missing " + s.missing.join(", "));
+      ? "\u25cf Local models ready: qwen2.5:14b plans, gemma4:e4b reads documents"
+      : demo
+        ? "\u25cf Demo mode: using saved model replies"
+        : "\u25cf Local models not ready: " + (s.error ? "start Ollama with ollama serve" : "run ollama pull " + s.missing.join(" and ollama pull "));
   }).catch(() => { badge.textContent = "● Local AI status unknown"; });
   return badge;
 }
@@ -1957,17 +1973,17 @@ function projectWorkspace(p) {
       el("p", { class: "dim small" }, (p.description || "No description") + " · manager: " + p.manager)),
     mine ? el("div", { class: "btn-row" },
       el("button", { class: "btn ghost xs", async onclick() {
-        const name = prompt("Project name:", p.name);
-        if (name === null) return;
-        const description = prompt("Description:", p.description || "");
-        if (description === null) return;
+        const v = await askForm({ title: "Edit project", submit: "Save changes", fields: [
+          { name: "name", label: "Project name", value: p.name, required: true },
+          { name: "description", label: "Description", value: p.description || "", multiline: true, max: 400 }] });
+        if (!v) return;
         try {
-          await callJSON("PATCH", "/api/projects/" + pid, { name: name.trim(), description });
+          await callJSON("PATCH", "/api/projects/" + pid, { name: v.name, description: v.description });
           toast("Project updated.", "ok"); loadProjects();
         } catch (err) { toast(err.message, "err"); }
       }}, "Edit"),
       el("button", { class: "btn danger xs", async onclick() {
-        if (!confirm("Delete project \"" + p.name + "\"?")) return;
+        if (!await askConfirm("Delete " + p.name + "?", "Its jobs, documents and history are deleted too. This cannot be undone.", "Delete project")) return;
         try {
           await callDEL("/api/projects/" + pid);
           toast("Project deleted.", "warn"); activeProjectId = null; loadProjects();
@@ -2002,7 +2018,7 @@ function projectWorkspace(p) {
       const choices = allUsers.filter((u) => u.role === "junior" && !juniors.some((m) => m.user_id === u.id));
       const sel = el("select", { class: "sidebar-select" }, el("option", { value: "" }, "Add a junior…"),
         ...choices.map((u) => el("option", { value: u.id }, u.username)));
-      add = el("div", { class: "assign-member-row" }, sel, el("button", { class: "btn secondary xs", async onclick() {
+      add = el("div", { class: "assign-member-row" }, sel, el("button", { class: "btn ghost sm", type: "button", async onclick() {
         if (!sel.value) return;
         try {
           await call("/api/projects/" + pid + "/members", { user_id: sel.value });
@@ -2036,7 +2052,7 @@ function projectWorkspace(p) {
       },
         el("strong", {}, s.label, s.recommended ? el("span", { class: "pw-rec" }, "Recommended") : null),
         el("span", { class: "small" }, s.description),
-        el("span", { class: "dim small" }, "Why: " + s.reason));
+        el("span", { class: "dim small" }, "Needs: " + s.reason));
       if (s.job_type === chosen) card.classList.add("on");
       return card;
     });
@@ -2055,7 +2071,7 @@ function projectWorkspace(p) {
     const planBox = el("div", { class: "pw-plan" });
     const askBtn = el("button", { class: "btn secondary sm", async onclick() {
       if (!instruction.value.trim()) { toast("Write what the agent should do.", "warn"); return; }
-      askBtn.disabled = true; askBtn.textContent = "The agent is reading the documents…";
+      askBtn.disabled = true; askBtn.textContent = "Reading the documents…";
       try {
         brief = await call("/api/projects/" + pid + "/brief", { instruction: instruction.value });
         showPlan();
@@ -2069,9 +2085,9 @@ function projectWorkspace(p) {
     let answerInputs = [];
     function showPlan() {
       answerInputs = brief.questions.map(() => el("input", { class: "sidebar-input", maxlength: "500",
-        placeholder: "Your answer (optional — the agent will state its assumption)" }));
+        placeholder: "Your answer (optional)" }));
       planBox.replaceChildren(...[
-        el("div", { class: "pw-ask" }, el("span", { class: "pw-bot" }, "AI"), el("p", {}, brief.summary)),
+        el("div", { class: "pw-ask" }, el("p", {}, brief.summary)),
         el("div", { class: "pw-steps" }, ...brief.steps.map((s) => el("span", { class: "member-chip" }, STEP[s] || s))),
         brief.questions.length ? el("div", { class: "pw-questions" },
           el("p", { class: "dim small" }, "The agent would like to know (answer what you can, then run):"),
@@ -2116,7 +2132,7 @@ function projectWorkspace(p) {
       }}, "▶ Run job with the agents"));
 
     agentBox.replaceChildren(...[
-      el("div", { class: "pw-ask" }, el("span", { class: "pw-bot" }, "AI"), el("p", {}, data.question)),
+      el("div", { class: "pw-ask" }, el("p", {}, data.question)),
       el("div", { class: "pw-jobs" }, ...cards), customBox, hasDocs ? run : null].filter(Boolean));
   }
 
@@ -2146,9 +2162,9 @@ function projectWorkspace(p) {
 }
 
 function uploadForm(projectId, done) {
-  const vendor = el("select", { class: "sidebar-select" }, ...VENDORS.map((v) => el("option", { value: v }, v)));
-  const file = el("input", { type: "file", accept: _ACCEPT_TYPES, multiple: "" });
-  const btn = el("button", { class: "btn secondary sm", async onclick() {
+  const vendor = el("select", { "aria-label": "Vendor" }, ...VENDORS.map((v) => el("option", { value: v }, shortVendor(v))));
+  const file = el("input", { type: "file", accept: _ACCEPT_TYPES, multiple: "", "aria-label": "Documents" });
+  const btn = el("button", { class: "btn primary sm", type: "button", async onclick() {
     if (!file.files.length) { toast("Choose a file first.", "warn"); return; }
     btn.disabled = true;
     try {
@@ -2167,7 +2183,10 @@ function uploadForm(projectId, done) {
     } catch (err) { toast(err.message, "err"); }
     btn.disabled = false;
   }}, "Upload");
-  return el("div", { class: "pw-upload" }, vendor, file, btn);
+  return el("div", { class: "pw-upload" },
+    el("label", { class: "field" }, el("span", {}, "Vendor"), vendor),
+    el("label", { class: "field" }, el("span", {}, "Files (PDF, Word or text)"), file),
+    btn);
 }
 
 function showTab(name) {

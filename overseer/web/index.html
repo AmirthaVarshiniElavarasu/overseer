@@ -3,53 +3,46 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Overseer — Procurement Agent</title>
-  <link rel="stylesheet" href="/style.css?v=1796556774">
+  <title>Overseer</title>
+  <meta name="description" content="Overseer watches construction procurement for weeks and never commits money without a person.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%231D2321'/%3E%3Crect x='4' y='8' width='16' height='5' fill='%23F2C230'/%3E%3Crect x='4' y='4' width='3' height='17' fill='%23E9ECE7'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css?v=2">
 </head>
 <body>
 
   <!-- LOGIN -->
   <div id="login-wrap" class="login-wrap">
 
-    <!-- LEFT: brand panel -->
-    <div class="login-brand-panel" aria-hidden="true">
-      <div class="login-brand-panel-bg"></div>
-      <div class="lbp-logo">
-        <div class="brand-icon" style="width:38px;height:38px;border-radius:10px">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </div>
-        <span>Overseer</span>
-      </div>
+    <section class="login-brand-panel">
+      <div class="lbp-logo"><div class="brand-icon"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><defs><pattern id="hz" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2.5" height="5" fill="#F2C230"/><rect x="2.5" width="2.5" height="5" fill="#1D2321"/></pattern></defs><rect x="3" y="4" width="3" height="17" rx="1" fill="#E9ECE7"/><rect x="5" y="8" width="16" height="4.5" rx="1" fill="url(#hz)" stroke="#F2C230" stroke-width=".8"/><rect x="18" y="12.5" width="2" height="8.5" rx=".8" fill="#9AA39E"/></svg></div><span>Overseer</span></div>
       <div class="lbp-copy">
-        <p class="lbp-eyebrow">AI Procurement Agent</p>
-        <h1 class="lbp-headline">Watch every vendor.<br>Miss nothing.</h1>
-        <p class="lbp-desc">Overseer runs your 21-day procurement simulation — extracting facts, flagging conflicts, and surfacing approvals before they block your project.</p>
-        <ul class="lbp-features">
-          <li>Kill-safe state — resume from any SIGKILL, zero duplicates</li>
-          <li>Truth Recall — conflicts detected automatically across docs</li>
-          <li>Approval gate — humans decide every irreversible action</li>
-          <li>X-Ray — shared sub-suppliers flagged across vendor chain</li>
-        </ul>
+        <h1 class="lbp-headline">It watches every vendor. It never signs for you.</h1>
+        <p class="lbp-desc">Overseer reads submittals, quotes and warranties, keeps the deadlines hidden in them, and asks vendors the right questions. Orders, fees and notices wait at the gate until a person approves them.</p>
+        <ol class="lbp-ledger" aria-label="What Overseer caught in the demo project">
+          <li><span class="d">Day 3</span><span>Two vendors turn out to share one controls factory. Both orders are flagged.</span></li>
+          <li class="gate"><span class="d">Day 12</span><span>A vendor email tries to approve its own purchase order. <span class="held">Held for a person.</span></span></li>
+          <li><span class="d">Day 14</span><span>A revised price replaces the quoted one. Approvals that used the old price are flagged.</span></li>
+          <li><span class="d">Day 19</span><span>Energization moves to 13 July. The warranty clock is recomputed.</span></li>
+        </ol>
       </div>
-      <p class="lbp-footer">Kaya AI · Grand Challenge 2026 · Track 01, Challenge 1.3</p>
-    </div>
+      <p class="lbp-footer">Kaya AI Grand Challenge 2026 · Track 01, Challenge 1.3 · All vendors are synthetic test data</p>
+    </section>
 
-    <!-- RIGHT: form -->
     <div class="login-form-panel">
       <form id="login" class="login-card" autocomplete="on">
         <h2 class="login-heading">Sign in</h2>
-        <p class="login-sub">Enter your credentials to access Overseer</p>
+        <p class="login-sub">Use the account your project admin gave you.</p>
         <label class="field">
-          <span>Email</span>
-          <input id="username" type="text" autocomplete="username" placeholder="you@example.com" required>
+          <span>Username</span>
+          <input id="username" type="text" autocomplete="username" placeholder="manager" required>
         </label>
         <label class="field">
           <span>Password</span>
-          <input id="password" type="password" autocomplete="current-password" placeholder="••••••••" required>
+          <input id="password" type="password" autocomplete="current-password" required>
         </label>
         <button type="submit" class="btn primary full">Sign in</button>
         <p class="err-msg" id="login-error" role="alert"></p>
-        <p class="synthetic-note">⚠ TEST DATA — all vendors are synthetic</p>
+        <p class="login-hint synthetic-note">Demo accounts: <b>admin</b>, <b>manager</b> and <b>junior</b>. Test data only: messages go to a pretend inbox.</p>
       </form>
     </div>
   </div>
@@ -60,7 +53,7 @@
     <form id="setup-form" class="login-card" autocomplete="off">
       <div class="login-brand">
         <div class="brand-icon">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><defs><pattern id="hz3" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2.5" height="5" fill="#F2C230"/><rect x="2.5" width="2.5" height="5" fill="#1D2321"/></pattern></defs><rect x="3" y="4" width="3" height="17" rx="1" fill="#E9ECE7"/><rect x="5" y="8" width="16" height="4.5" rx="1" fill="url(#hz3)" stroke="#F2C230" stroke-width=".8"/><rect x="18" y="12.5" width="2" height="8.5" rx=".8" fill="#9AA39E"/></svg>
         </div>
         <span>Overseer</span>
       </div>
@@ -73,7 +66,7 @@
         <span>Confirm password</span>
         <input id="setup-pw2" type="password" placeholder="Repeat password" required>
       </label>
-      <button type="submit" class="btn primary full">Set password →</button>
+      <button type="submit" class="btn primary full">Set password</button>
       <p class="err-msg" id="setup-error" role="alert"></p>
     </form>
     </div>
@@ -82,180 +75,82 @@
   <!-- APP -->
   <div id="app" hidden>
 
-    <!-- TOP NAVIGATION BAR -->
     <header class="topnav">
       <div class="topnav-brand">
-        <div class="brand-icon brand-icon-sm">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </div>
+        <div class="brand-icon brand-icon-sm"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><defs><pattern id="hz2" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2.5" height="5" fill="#F2C230"/><rect x="2.5" width="2.5" height="5" fill="#1D2321"/></pattern></defs><rect x="3" y="4" width="3" height="17" rx="1" fill="#E9ECE7"/><rect x="5" y="8" width="16" height="4.5" rx="1" fill="url(#hz2)" stroke="#F2C230" stroke-width=".8"/><rect x="18" y="12.5" width="2" height="8.5" rx=".8" fill="#9AA39E"/></svg></div>
         <strong>Overseer</strong>
-        <span id="mode" class="mode-badge"></span>
       </div>
-
-      <div class="topnav-center">
-        <div class="topnav-search">
-          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-            <circle cx="8.5" cy="8.5" r="6" stroke="#A5A8C4" stroke-width="1.5"/>
-            <path d="M13 13l4 4" stroke="#A5A8C4" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-          <input id="global-search" type="text" placeholder="Search projects, vendors…" autocomplete="off">
-        </div>
-      </div>
-
       <div class="topnav-right">
-        <div id="topnav-clock" class="topnav-time"></div>
-        <button id="notif-btn" class="topnav-icon-btn" title="Notifications" aria-label="Notifications">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" stroke="#A5A8C4" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
+        <button id="notif-btn" class="topnav-icon-btn" type="button" aria-label="Alerts" aria-expanded="false">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 0 0-4-5.7V5a2 2 0 1 0-4 0v.3C7.7 6.2 6 8.4 6 11v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0v1a3 3 0 1 1-6 0v-1m6 0H9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span id="notif-count" class="notif-dot" hidden></span>
         </button>
         <div class="topnav-user">
-          <div class="user-avatar" id="user-avatar">D</div>
+          <div class="user-avatar" id="user-avatar" aria-hidden="true">D</div>
           <div class="user-info">
             <span id="user-display-name" class="user-name">Demo</span>
             <span id="user-role-badge" class="user-role">admin</span>
           </div>
-          <button id="signout" class="btn ghost xs">Sign out</button>
+          <button id="signout" class="btn ghost xs" type="button">Sign out</button>
         </div>
       </div>
     </header>
 
-    <!-- NOTIFICATION ROW -->
     <div id="notif-row" class="notif-row" hidden></div>
 
-    <!-- BODY -->
     <div class="app-body">
-
-      <!-- SIDEBAR -->
       <aside class="sidebar">
 
-        <!-- Project selector -->
         <div class="sidebar-project" id="project-section">
           <div class="sidebar-label-row">
-            <label class="sidebar-label">Project</label>
-            <button id="new-project-btn" class="btn ghost xs" hidden title="Create new project">+ New</button>
+            <label class="sidebar-label" for="project-select">Project</label>
+            <button id="new-project-btn" class="btn ghost xs" type="button" hidden>New</button>
           </div>
           <select id="project-select" class="sidebar-select">
-            <option value="">— select a project —</option>
+            <option value="">All jobs</option>
           </select>
-          <div id="project-actions" class="project-actions" hidden>
-            <button id="delete-project-btn" class="btn danger xs" title="Delete this project">Delete project</button>
-            <button id="manage-members-btn" class="btn ghost xs" title="Manage members">Members</button>
-          </div>
         </div>
 
-        <!-- Job control -->
         <div class="sidebar-job">
-          <label class="sidebar-label">Job</label>
+          <label class="sidebar-label" for="job">Job</label>
           <select id="job" class="sidebar-select"></select>
           <input id="name" class="sidebar-input" maxlength="40" hidden>
-          <div id="job-meta" class="dim small job-meta"></div>
-          <div class="btn-row">
-            <button id="start" class="btn primary sm" title="Pick a job from the agent's suggestions">+ New job</button>
-            <button id="stop" class="btn danger sm" disabled>⏹ Kill</button>
-            <button id="resume" class="btn secondary sm" hidden>↻ Resume</button>
-          </div>
+          <div id="job-meta" class="job-meta"></div>
           <div class="progress-block">
             <div class="progress-info">
-              <span id="state" class="dim small">—</span>
-              <span id="prog-label" class="dim small"></span>
+              <span id="state">No job selected</span>
+              <span id="prog-label"></span>
             </div>
-            <div class="progress-track">
-              <div id="progress-fill" class="progress-fill"></div>
-            </div>
+            <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
           </div>
-          <pre id="problem" class="err-msg small"></pre>
+          <div class="btn-row">
+            <button id="start" class="btn primary sm" type="button">New job</button>
+            <button id="stop" class="btn ghost sm" type="button" disabled>Stop</button>
+            <button id="resume" class="btn ghost sm" type="button" hidden>Resume</button>
+          </div>
+          <p id="problem" class="err-msg small" role="alert"></p>
         </div>
 
-        <!-- WORKSPACE section -->
-        <div class="sidebar-section-hdr">
-          <svg viewBox="0 0 20 20" fill="currentColor" width="12" height="12" aria-hidden="true">
-            <path d="M3 4a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1V4zM3 12a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1v-3zM12 3a1 1 0 00-1 1v3a1 1 0 001 1h3a1 1 0 001-1V4a1 1 0 00-1-1h-3zM11 12a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-3z"/>
-          </svg>
-          Workspace
-        </div>
-        <nav id="tabs" class="sidebar-nav">
-          <button class="nav-btn" data-tab="projects" id="nav-projects">
-            <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
-              <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z"/>
-            </svg>
-            Projects
-          </button>
-          <button class="nav-btn on" data-tab="overview">
-            <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
-              <path d="M3 4a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1V4zM3 12a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1v-3zM12 3a1 1 0 00-1 1v3a1 1 0 001 1h3a1 1 0 001-1V4a1 1 0 00-1-1h-3zM11 12a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-3z"/>
-            </svg>
-            Overview
-          </button>
-          <button class="nav-btn" data-tab="approvals" id="nav-approvals">
-            <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
-              <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
-            </svg>
-            Approvals
-            <span id="count" class="nav-badge" hidden></span>
-          </button>
-          <button class="nav-btn" data-tab="evidence">
-            <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
-              <path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clip-rule="evenodd"/>
-            </svg>
-            Evidence
-          </button>
-          <button class="nav-btn" data-tab="messages">
-            <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
-              <path d="M2.003 5.884L10 9.882l7.997-3.998A2 2 0 0016 4H4a2 2 0 00-1.997 1.884z"/>
-              <path d="M18 8.118l-8 4-8-4V14a2 2 0 002 2h12a2 2 0 002-2V8.118z"/>
-            </svg>
-            Messages
-          </button>
-          <button class="nav-btn" data-tab="activity">
-            <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
-              <path fill-rule="evenodd" d="M3 3a1 1 0 000 2v8a2 2 0 002 2h2.586l-1.293 1.293a1 1 0 101.414 1.414L10 15.414l2.293 2.293a1 1 0 001.414-1.414L12.414 15H15a2 2 0 002-2V5a1 1 0 100-2H3zm11 4a1 1 0 10-2 0v4a1 1 0 102 0V7zm-3 1a1 1 0 10-2 0v3a1 1 0 102 0V8zM8 9a1 1 0 00-2 0v2a1 1 0 102 0V9z" clip-rule="evenodd"/>
-            </svg>
-            Activity Log
-          </button>
-
+        <nav id="tabs" class="sidebar-nav" aria-label="Sections">
+          <button class="nav-btn" data-tab="projects" id="nav-projects"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5a2 2 0 0 1 2-2h3l2 2h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2z"/></svg><span>Projects</span></button>
+          <button class="nav-btn on" data-tab="overview"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 10 4l7 6.5"/><path d="M5 9v7h10V9"/></svg><span>Overview</span></button>
+          <button class="nav-btn" data-tab="approvals" id="nav-approvals"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h12v13H4z"/><path d="m7 10 2 2 4-4"/></svg><span>Approvals</span><span id="count" class="nav-badge" hidden></span></button>
+          <button class="nav-btn" data-tab="evidence"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h6l3 3v10H6z"/><path d="M8.5 10h4M8.5 13h4"/></svg><span>Evidence</span></button>
+          <button class="nav-btn" data-tab="messages"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h14v10H3z"/><path d="m3 5.5 7 5 7-5"/></svg><span>Messages</span></button>
+          <button class="nav-btn" data-tab="activity"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10h3l2-5 4 10 2-5h3"/></svg><span>Activity</span></button>
           <div class="nav-divider"></div>
-
-          <!-- INTELLIGENCE section -->
-          <div class="sidebar-section-hdr">
-            <svg viewBox="0 0 20 20" fill="currentColor" width="12" height="12" aria-hidden="true">
-              <path fill-rule="evenodd" d="M18 10c0 3.866-3.582 7-8 7a8.841 8.841 0 01-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7z" clip-rule="evenodd"/>
-            </svg>
-            Intelligence
-          </div>
-
-          <button class="nav-btn" data-tab="chat">
-            <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
-              <path fill-rule="evenodd" d="M18 10c0 3.866-3.582 7-8 7a8.841 8.841 0 01-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7zM7 9H5v2h2V9zm8 0h-2v2h2V9zM9 9h2v2H9V9z" clip-rule="evenodd"/>
-            </svg>
-            AI Assistant
-          </button>
+          <button class="nav-btn" data-tab="chat"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4.5h12v8H9l-4 3v-3H4z"/></svg><span>Assistant</span></button>
           <div class="nav-divider" id="admin-divider" hidden></div>
-
-          <!-- ADMINISTRATION section (admin only) -->
-          <div class="sidebar-section-hdr" id="admin-section-hdr" hidden>
-            <svg viewBox="0 0 20 20" fill="currentColor" width="12" height="12" aria-hidden="true">
-              <path fill-rule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd"/>
-            </svg>
-            Administration
-          </div>
-          <button class="nav-btn" data-tab="admin" id="nav-admin" hidden>
-            <svg viewBox="0 0 20 20" fill="currentColor" width="15" height="15" aria-hidden="true">
-              <path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z"/>
-            </svg>
-            Users &amp; Hierarchy
-          </button>
+          <button class="nav-btn" data-tab="admin" id="nav-admin" hidden><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="7" r="2.5"/><path d="M3 16c.5-2.5 2.3-4 4.5-4s4 1.5 4.5 4"/><circle cx="14" cy="8" r="2"/><path d="M13 12.2c1.9-.2 3.5 1.1 4 3.8"/></svg><span>Team</span></button>
         </nav>
 
         <div class="sidebar-footer">
-          <div class="synth-banner-side">⚠ TEST DATA</div>
+          <span class="test-data-badge">TEST DATA</span>
+          <span id="mode" class="mode-line"></span>
         </div>
       </aside>
 
-      <!-- MAIN CONTENT -->
       <main class="main">
-        <div class="synth-banner">⚠ TEST DATA — all vendors are synthetic. Messages go to a pretend inbox.</div>
         <div id="chat"      class="tab-pane" hidden></div>
         <div id="overview"  class="tab-pane"></div>
         <div id="approvals" class="tab-pane" hidden></div>
@@ -269,6 +164,6 @@
   </div>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
-  <script src="/app.js?v=1796556774"></script>
+  <script src="/app.js?v=2"></script>
 </body>
 </html>

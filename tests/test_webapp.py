@@ -195,6 +195,8 @@ def test_page_is_served_with_a_content_policy(client):
     assert "default-src 'self'" in response.headers["content-security-policy"]
     assert client.get("/app.js").status_code == 200
     assert client.get("/style.css").status_code == 200
+    for font in ("archivo.woff2", "source-serif-4-italic.woff2"):
+        assert client.get("/fonts/" + font).headers["content-type"] == "font/woff2"
 
 
 def test_approval_cards_warn_about_a_lapsed_quote():

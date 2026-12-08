@@ -245,7 +245,7 @@ def suggest(docs: list) -> dict:
                     "recommended": key == recommended}
                    for key, spec in JOB_TYPES.items()]
     if not docs:
-        question = "Upload this project's vendor documents first; then I can suggest jobs."
+        question = "Upload the vendors' documents first. Overseer then suggests jobs that fit them."
     else:
         question = (f"I have read {len(docs)} document(s) from {', '.join(vendors)}. "
                     "What kind of job do you want me to run?")

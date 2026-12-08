@@ -183,7 +183,7 @@ def _build_email_draft(message: str, ctx: dict, job_id: str) -> dict:
 COOKIE = "overseer_session"
 MAX_FAILURES = 5
 SECURITY_HEADERS = {
-    "Content-Security-Policy": "default-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'self'; base-uri 'none'",
+    "Content-Security-Policy": "default-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'self'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
@@ -592,8 +592,15 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         if project_id and not projects_mod.can_manage_project(sess, project_id):
             return _error("only the project's manager or an admin can start its jobs", 403)
 
-        # Create the job record first (so project_id is stored before the subprocess starts)
+        # An existing job may only be restarted by someone who can already manage it
         init_db()
+        conn = get_conn()
+        exists = conn.execute("SELECT 1 FROM jobs WHERE id=?", (name,)).fetchone()
+        conn.close()
+        if exists and sess and sess.get("role") and not projects_mod.can_manage_job(sess, name):
+            return _error("that job belongs to someone else", 403)
+
+        # Create the job record first (so project_id is stored before the subprocess starts)
         conn = get_conn()
         with conn:
             conn.execute(
@@ -1248,6 +1255,12 @@ def create_app(password: str, demo: bool = True) -> Starlette:
 
     # ── STATIC / PAGE ─────────────────────────────────────────────────────────
 
+    def font(name):
+        async def endpoint(request):
+            return FileResponse(ROOT / "overseer" / "fonts" / name, media_type="font/woff2",
+                                headers={**SECURITY_HEADERS, "Cache-Control": "public, max-age=31536000"})
+        return endpoint
+
     def page(name):
         async def endpoint(request):
             return FileResponse(WEB / name, headers=SECURITY_HEADERS)
@@ -1262,6 +1275,8 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         Route("/setup",     setup_page),
         Route("/app.js",    page("app.js")),
         Route("/style.css", page("style.css")),
+        Route("/fonts/archivo.woff2", font("archivo.woff2")),
+        Route("/fonts/source-serif-4-italic.woff2", font("source-serif-4-italic.woff2")),
 
         # Auth
         Route("/api/login",  api(login,  public=True), methods=["POST"]),
