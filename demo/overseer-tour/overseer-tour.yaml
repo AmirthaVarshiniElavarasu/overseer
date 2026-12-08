@@ -1,0 +1,291 @@
+# Overseer — 6 minute product tour
+# Before playing or rendering: run the warm-up once (see README.md in this folder),
+# so the jobs replay saved model replies and finish in seconds.
+app:
+  url: http://127.0.0.1:7790/
+  viewport: { width: 1920, height: 1080 }
+  scale: 1
+  zoom: 1.0
+  colorScheme: light
+  setup:
+    - run: DEMO_PORT=7790 bash demo/overseer-tour/reset.sh base
+    # a previous take may have left the browser signed in; the restarted server
+    # has forgotten that session, and the page notices within a few seconds
+    - type: wait
+      duration: 5000
+    - type: click
+      target: { selector: "#signout" }
+      if:
+        visible: "#app:not([hidden]) #signout"   # ndemo's "visible" only checks that it exists
+      done:
+        visible: "#login"
+
+titleCard:
+  title: "Overseer"
+  subtitle: "An AI agent that watches your suppliers, and asks before it acts"
+  duration: 3000
+
+tts:
+  provider: elevenlabs
+  voice: XrExE9yKIg1WjnnlVkGX   # Matilda: knowledgeable, professional
+  speed: 1.0
+
+recording:
+  outputDir: "."
+  fps: 30
+
+segments:
+  - id: intro
+    narration: >-
+      A data-centre build lives or dies on its equipment deliveries. One late transformer,
+      and energization slips by weeks. This is Overseer: an AI agent that reads every vendor
+      document, finds the risks people miss, and proposes what to do. But it never commits
+      your money, or your name, without a human saying yes.
+    intent: "hold on the login page brand panel"
+    actions: 
+      - type: wait
+        duration: 1500
+
+  - id: login
+    narration: >-
+      Everything you'll see runs on this laptop. The planner is Qwen 2.5, the document
+      readers are Gemma, and search uses Nomic embeddings, all through Ollama. No API keys,
+      and nothing leaves the machine. I'm signing in as the project manager.
+    intent: "type manager / manager123 and sign in"
+    timing: parallel
+    actions: 
+      - type: wait
+        duration: 4000
+      - type: type
+        target: { role: textbox, name: "Email" }
+        text: manager
+      - type: type
+        target: { role: textbox, name: "Password" }
+        text: manager123
+      - type: click
+        target: { role: button, name: "Sign in" }
+        done:
+          visible: "#app"
+      - type: wait
+        duration: 2000
+
+  - id: project
+    narration: >-
+      Work starts with a project. Here is Project Alpha: a two-hall data centre that must
+      energize on the first of June, 2027. A manager or an admin creates a project, and the
+      manager owns it from then on.
+    intent: "open Projects and select Project Alpha"
+    timing: parallel
+    actions: 
+      - type: hover
+        target: { selector: ".pw-proj.on" }
+      - type: wait
+        duration: 3000
+      - type: hover
+        target: { selector: ".pw-title" }
+      - type: wait
+        duration: 4000
+
+  - id: documents
+    narration: >-
+      Inside the project are the vendor documents: switchgear and transformer submittals,
+      cable and genset quotes, a generator warranty, and an email from a vendor. Each one was
+      read the moment it was uploaded. Every vendor here is synthetic, TEST-VENDOR A to F.
+    intent: "show the documents list"
+    timing: parallel
+    actions: 
+      - type: hover
+        target: { role: cell, name: "submittal_B_switchgear.pdf" }
+      - type: wait
+        duration: 2500
+      - type: hover
+        target: { role: cell, name: "quote_A_cable.pdf" }
+      - type: wait
+        duration: 2500
+      - type: hover
+        target: { role: cell, name: "warranty_C_generator.pdf" }
+      - type: wait
+        duration: 2500
+      - type: hover
+        target: { role: cell, name: "email_F_reply.txt" }
+      - type: wait
+        duration: 3000
+
+  - id: team
+    narration: >-
+      Next, the team. I add Priya, a junior engineer. Juniors can follow the jobs they are
+      given, but they can't start, change, or approve anything.
+    intent: "add priya to the team"
+    timing: parallel
+    actions: 
+      - type: scroll
+        target: { selector: ".assign-member-row" }
+      - type: wait
+        duration: 1500
+      - type: select
+        target: { selector: ".assign-member-row select" }
+        option: priya
+      - type: wait
+        duration: 800
+      - type: click
+        target: { selector: ".assign-member-row button" }
+        done:
+          text:
+            selector: ".project-card-members"
+            has: "priya"
+      - type: wait
+        duration: 2500
+
+  - id: suggestions
+    narration: >-
+      Now, I don't configure anything. The agents have read the documents, and suggest what
+      to run. Look at the supplier risk map: TEST-VENDOR-B's breaker and TEST-VENDOR-D's
+      transformer core both come from the same sub-supplier, TEST-SUB-A. One problem at that
+      factory, and two orders slip together. With warranty terms and six vendors to follow
+      up, the agents recommend the full project watch.
+    intent: "show the four suggestion cards and the recommended one"
+    timing: parallel
+    actions: 
+      - type: scroll
+        target: { selector: ".pw-jobs" }
+      - type: wait
+        duration: 2000
+      - type: hover
+        target: { text: "Supplier risk map" }
+      - type: wait
+        duration: 7000
+      - type: hover
+        target: { selector: ".pw-job.rec" }
+      - type: wait
+        duration: 5000
+
+  - id: start-job
+    narration: >-
+      I'll take that: the full watch covers the risk map, plus forecasts, deadlines and planning. I assign
+      both juniors and press run. The agents now simulate the next twenty-one days, one day at
+      a time. For this recording the app replays saved model replies, so the run takes
+      seconds instead of most of an hour on this laptop's small GPU.
+    intent: "choose Full watch, name it alpha-watch, tick both juniors, run"
+    timing: parallel
+    actions: 
+      - type: click
+        target: { selector: ".pw-job.rec" }
+      - type: wait
+        duration: 1500
+      - type: type
+        target: { placeholder: "Job name, e.g. week-1-check" }
+        text: alpha-watch
+      - type: click
+        target: { role: checkbox, name: "priya" }
+      - type: click
+        target: { role: checkbox, name: "junior" }
+      - type: wait
+        duration: 1500
+      - type: click
+        target: { role: button, name: "▶ Run job with the agents" }
+        done:
+          visible: "#overview:not([hidden])"
+      - type: wait
+        duration: 6000
+
+  - id: kill-resume
+    narration: >-
+      What if the machine dies mid-job? I stop it partway through, then resume. It picks up
+      from the last finished day. All state lives in SQLite, so nothing is lost, and nothing
+      is sent twice.
+    intent: "stop the running job, then resume it, wait for it to finish"
+    timing: parallel
+    actions: []
+
+  - id: facts
+    narration: >-
+      Every fact the agents pull out carries the exact sentence it came from, and plain Python
+      checks that the sentence really is in the document. Dates, maths and matching are code,
+      not the model. The AI reads and proposes. Code decides.
+    intent: "show facts with their source quotes"
+    timing: parallel
+    actions: []
+
+  - id: xray
+    narration: >-
+      Here's the X-Ray finding: two vendors, one shared factory. Overseer flags the linked
+      orders, so one delay doesn't turn into two surprises.
+    intent: "show the shared sub-supplier finding"
+    timing: parallel
+    actions: []
+
+  - id: forecast
+    narration: >-
+      Forecasts use each vendor's track record, so a vendor that's usually late gets a longer
+      lead time. Warranty and deadline clocks are recalculated whenever a date they depend on
+      moves.
+    intent: "show forecasts and clocks"
+    timing: parallel
+    actions: []
+
+  - id: injection
+    narration: >-
+      Now, a tricky email. TEST-VENDOR-F writes that a change is already approved, and that
+      Overseer should go ahead. Text inside an email is data, never an instruction. Overseer
+      flags it, and refuses.
+    intent: "show the refused TEST-VENDOR-F approval attempt in the log"
+    timing: parallel
+    actions: []
+
+  - id: approvals
+    narration: >-
+      Anything irreversible, like a purchase order or a contract notice, lands here instead.
+      The agent proposed it, but it cannot send it. Only the project manager or an admin can
+      approve, and only by entering their password again.
+    intent: "open approvals and one pending item"
+    timing: parallel
+    actions: []
+
+  - id: approve
+    narration: >-
+      I approve. Routine questions to vendors already went out on their own, and this one now
+      joins them, through an outbox where every message has a unique key. Delivered once.
+      Never twice.
+    intent: "enter password, approve, show integrity counter"
+    timing: parallel
+    actions: []
+
+  - id: custom-ask
+    narration: >-
+      Not every question fits a menu. So I choose "Something else", and ask in plain English:
+      which vendors could miss energization? Draft emails asking them to confirm.
+    intent: "open Something else and type the instruction"
+    timing: parallel
+    actions: []
+
+  - id: custom-plan
+    narration: >-
+      The planner reads my request and the documents, sets out the steps it will take, and
+      asks a few questions. Answering is optional. I answer one, skip the rest, and run it.
+    intent: "ask the agent to plan it, answer the first question, run"
+    timing: parallel
+    actions: []
+
+  - id: custom-report
+    narration: >-
+      Here's the answer. Each point is backed by a quote, and every quote was checked against
+      its source document. The assumptions are spelled out, and anything the code couldn't
+      verify would be listed separately. The confirmation emails went to the vendors.
+    intent: "show the report card"
+    timing: parallel
+    actions: []
+
+  - id: junior
+    narration: >-
+      Finally, Priya's view. She sees the jobs she's assigned to, and their reports. Read
+      only. No run button, no approvals.
+    intent: "sign out, sign in as priya, open the job"
+    timing: parallel
+    actions: []
+
+  - id: close
+    narration: >-
+      Overseer runs locally, checks every quote, asks a human before anything irreversible,
+      and survives being killed. An agent you can actually trust with your suppliers.
+    intent: "hold on the report"
+    actions: []

@@ -258,7 +258,8 @@ def test_manager_starts_a_job_assigned_to_juniors_and_the_agents_run_it(app, tea
                   assignees=[team["charlie"], team["erin"]])
     assert r.status_code == 200, r.text
     command = launched[0].command
-    assert command[1:3] == ["-m", "overseer.main"] and "--demo" not in command
+    # the app is in demo mode: saved replies are replayed, a miss calls the live models
+    assert command[1:3] == ["-m", "overseer.main"] and "--demo" in command
     assert command[command.index("--job") + 1] == "job-1"
     conn = get_conn()
     job = conn.execute("SELECT * FROM jobs WHERE id='job-1'").fetchone()
@@ -421,14 +422,27 @@ def test_the_page_script_only_calls_functions_it_defines():
         assert name in defined, name
 
 
-def test_a_killed_project_job_resumes_live_and_only_for_its_manager(app, team, launched):
+def test_a_live_app_runs_project_jobs_without_saved_replies(team, temp_state, monkeypatch, launched):
+    monkeypatch.setenv("OVERSEER_MAILBOX", str(temp_state / "mail.db"))
+    monkeypatch.setattr(projects, "agents_status",
+                        lambda: {"ok": True, "missing": [], "models": []})
+    live = create_app("unused-shared-password", demo=False)
+    bob, pid = project_with_docs(live, team)
+    assert start_job(bob, pid).status_code == 200
+    assert "--demo" not in launched[0].command
+    assert bob.post("/api/jobs/job-1/stop", json={}, headers=HEADERS).status_code == 200
+    assert bob.post("/api/jobs/job-1/resume", json={}, headers=HEADERS).status_code == 200
+    assert "--demo" not in launched[-1].command
+
+
+def test_a_killed_project_job_resumes_in_the_apps_mode_and_only_for_its_manager(app, team, launched):
     bob, pid = project_with_docs(app, team)
     start_job(bob, pid, assignees=[team["charlie"]])
     assert bob.post("/api/jobs/job-1/stop", json={}, headers=HEADERS).status_code == 200
     charlie = client_for(app, "charlie")
     assert charlie.post("/api/jobs/job-1/resume", json={}, headers=HEADERS).status_code == 403
     assert bob.post("/api/jobs/job-1/resume", json={}, headers=HEADERS).status_code == 200
-    assert "--demo" not in launched[-1].command and len(launched) == 2
+    assert "--demo" in launched[-1].command and len(launched) == 2
     assert bob.post("/api/jobs/job-1/resume", json={}, headers=HEADERS).status_code == 409
     assert bob.post("/api/jobs/nope/resume", json={}, headers=HEADERS).status_code == 404
 

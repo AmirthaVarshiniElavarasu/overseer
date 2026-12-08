@@ -31,3 +31,11 @@ demo_video/*.wav
 demo_video/film-*.jpg
 demo_video/*.timeline.json
 demo_video/launch-*.jpg
+
+# demo video: generated state and renders
+demo/*/state-*/
+demo/*/fixtures/
+demo/*/audio/
+demo/*/video-raw/
+demo/*/*.mp4
+.ndemo/

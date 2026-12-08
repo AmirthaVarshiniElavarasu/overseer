@@ -1128,7 +1128,8 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return _error("a job is already running", 409)
         projects_mod.create_job_for_project(pid, name, job_type, who, sess["username"],
                                             instruction=instruction, brief=brief)
-        if not _launch(name, 0, use_demo=False):     # live: the agents read these documents
+        # demo mode replays saved replies; anything not saved yet goes to the live models
+        if not _launch(name, 0, use_demo=demo):
             return _error("a job is already running", 409)
         _log_started(sess, name)
         return _reply({"ok": True, "job": name})
@@ -1144,8 +1145,7 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return _error("only the project's manager or an admin can resume a job", 403)
         if found[0]["project_id"] and not projects_mod.agents_status()["ok"]:
             return _error("the local AI is not ready", 503)
-        # a project's job always uses the live models; others keep the app's mode
-        if not _launch(job_id, 0, use_demo=demo and not found[0]["project_id"]):
+        if not _launch(job_id, 0, use_demo=demo):
             return _error("a job is already running", 409)
         return _reply({"ok": True})
 
@@ -1447,6 +1447,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     password = os.getenv("OVERSEER_APP_PASSWORD") or secrets.token_urlsafe(9)
 
+    if not args.live:
+        os.environ.setdefault("OVERSEER_DEMO", "1")   # custom-job plans replay saved replies too
     from overseer.auth import get_user
     init_db()
     new = [role for role in ("admin", "manager", "junior") if not get_user(role)]

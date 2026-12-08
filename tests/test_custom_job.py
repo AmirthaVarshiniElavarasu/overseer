@@ -95,7 +95,7 @@ def test_a_custom_job_runs_with_or_without_answers(app, team, brief_planner, lau
     brief_id = make_brief(bob, pid).json()["brief_id"]
     r = start_custom(bob, pid, brief_id, answers=["Use 1 June 2027"], assignees=[team["charlie"]])
     assert r.status_code == 200, r.text
-    assert "--demo" not in launched[0].command
+    assert "--demo" in launched[0].command     # the app's mode
     launched[0].code = 0
     assert start_custom(bob, pid, brief_id, name="custom-2").status_code == 200   # no answers
     conn = get_conn()
