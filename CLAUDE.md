@@ -33,7 +33,8 @@ python -m overseer.webapp [--port N] [--live]            # web app (run.sh uses 
 python -m overseer.mcp_server [--live]                   # MCP over stdio
 python -m overseer.wargame --runs 100 --seed 42          # War Game (~5 min)
 python -m overseer.check_ollama                          # every model answers
-python -m scripts.demo_video                             # record captioned demo video (needs playwright)
+python -m scripts.film.launch                            # launch film with voice-over and score (see demo_video/README.md)
+python -m scripts.demo_video                             # captioned product walkthrough (needs playwright)
 ```
 
 UI: `overseer/web/` is plain JS/CSS with no build step and must load nothing from the internet
