@@ -412,3 +412,93 @@ def test_a_manager_cannot_take_over_another_managers_job_by_starting_it(user_cli
                          headers=HEADERS)
     assert r.status_code == 403
     assert pending_approvals("bobs-job")[0]["status"] == "pending"
+
+
+# ── PRODUCTION HARDENING: sign-in, sessions, scope ────────────────────────────
+
+def _po_for_bob(job="bob-po"):
+    import sqlite3, os
+    create_job(job, seed=42)
+    conn = sqlite3.connect(os.environ["OVERSEER_DB"])
+    conn.execute("UPDATE jobs SET created_by='bob' WHERE id=?", (job,))
+    conn.commit()
+    conn.close()
+    propose(job, "send_po", "contact@vendor-a.invalid", {"amount": 5}, "po-" + job)
+    from overseer.approvals import pending_approvals
+    return pending_approvals(job)[0]["id"]
+
+
+def test_failed_logins_lock_only_that_user(user_client):
+    for _ in range(5):
+        login_as(user_client, "alice", "wrong")
+    assert login_as(user_client, "alice", "adminpass").status_code == 429
+    assert login_as(user_client, "bob", "mgrpass").status_code == 200
+
+
+def test_another_users_valid_login_does_not_reset_the_count(user_client):
+    for _ in range(4):
+        login_as(user_client, "alice", "wrong")
+    assert login_as(user_client, "charlie", "junpass").status_code == 200
+    login_as(user_client, "alice", "wrong")
+    assert login_as(user_client, "alice", "adminpass").status_code == 429
+
+
+def test_wrong_approval_passwords_count_as_failures(user_client):
+    approval_id = _po_for_bob()
+    login_as(user_client, "bob", "mgrpass")
+    body = {"decision": "approve", "name": "Bob", "confirm": "yes", "password": "wrong"}
+    codes = [user_client.post(f"/api/approvals/{approval_id}", json=body, headers=HEADERS).status_code
+             for _ in range(6)]
+    assert codes[-1] == 429
+    body["password"] = "mgrpass"
+    assert user_client.post(f"/api/approvals/{approval_id}", json=body, headers=HEADERS).status_code == 429
+
+
+def test_a_deleted_users_session_stops_working(user_client, db_with_users):
+    import sqlite3
+    login_as(user_client, "charlie", "junpass")
+    assert user_client.get("/api/me").status_code == 200
+    conn = sqlite3.connect(db_with_users[0])
+    conn.execute("DELETE FROM users WHERE username='charlie'")
+    conn.commit()
+    conn.close()
+    assert user_client.get("/api/me").status_code == 401
+
+
+def test_a_demoted_managers_session_loses_manager_rights(user_client, db_with_users):
+    import sqlite3
+    login_as(user_client, "bob", "mgrpass")
+    conn = sqlite3.connect(db_with_users[0])
+    conn.execute("UPDATE users SET role='junior' WHERE username='bob'")
+    conn.commit()
+    conn.close()
+    assert user_client.get("/api/me").json()["role"] == "junior"
+    assert user_client.post("/api/jobs", json={"name": "bob-new"}, headers=HEADERS).status_code == 403
+
+
+def test_sessions_expire(user_client, monkeypatch):
+    import overseer.webapp as webapp
+    login_as(user_client, "bob", "mgrpass")
+    monkeypatch.setattr(webapp, "SESSION_SECONDS", -1)
+    assert user_client.get("/api/me").status_code == 401
+
+
+def test_a_junior_cannot_reach_a_job_they_are_not_on(user_client):
+    _po_for_bob("bobs-secret")
+    login_as(user_client, "charlie", "junpass")
+    assert user_client.post("/api/chat", json={"message": "prices?", "job_id": "bobs-secret"},
+                            headers=HEADERS).status_code == 403
+    assert user_client.get("/api/jobs/bobs-secret/uploads").status_code == 403
+    draft = {"vendor_code": "TEST-VENDOR-A", "subject": "Hi", "body": "Planted"}
+    assert user_client.post("/api/chat/email", json={"draft": draft, "job_id": "bobs-secret"},
+                            headers=HEADERS).status_code == 403
+
+
+def test_live_mode_does_not_create_default_passwords(temp_state, monkeypatch):
+    from overseer.auth import check_password, get_user
+    from overseer.webapp import prepare_database
+    for role in ("ADMIN", "MANAGER", "JUNIOR"):
+        monkeypatch.delenv(f"OVERSEER_{role}_PASSWORD", raising=False)
+    created = prepare_database(demo=False)
+    assert not check_password("admin123", get_user("admin")["password_hash"])
+    assert check_password(created["admin"], get_user("admin")["password_hash"])

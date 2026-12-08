@@ -20,6 +20,7 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -181,7 +182,10 @@ def _build_email_draft(message: str, ctx: dict, job_id: str) -> dict:
 
 
 COOKIE = "overseer_session"
-MAX_FAILURES = 5
+MAX_FAILURES = 5            # wrong passwords per account before it locks
+MAX_CLIENT_FAILURES = 50    # per address: high, because local users share 127.0.0.1
+LOCK_SECONDS = 15 * 60
+SESSION_SECONDS = 12 * 3600
 SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'self'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
@@ -217,15 +221,57 @@ def create_app(password: str, demo: bool = True) -> Starlette:
     init_db()
     # sessions maps token → {username, role, user_id}
     sessions: dict = {}
-    failures        = [0]
+    failures: dict  = {}     # key -> times of recent failures
     runner          = {"process": None, "job": None, "stopped": False}
     lock            = threading.Lock()
 
     def password_ok(given) -> bool:
         return isinstance(given, str) and hmac.compare_digest(given.encode(), password.encode())
 
+    def _recent(key: str) -> list:
+        now = time.time()
+        times = [t for t in failures.get(key, ()) if now - t < LOCK_SECONDS]
+        if times:
+            failures[key] = times
+        else:
+            failures.pop(key, None)
+        return times
+
+    def _locked(account: str, request) -> bool:
+        return (len(_recent("user:" + account)) >= MAX_FAILURES
+                or len(_recent("ip:" + _client(request))) >= MAX_CLIENT_FAILURES)
+
+    def _failed(account: str, request) -> None:
+        for key in ("user:" + account, "ip:" + _client(request)):
+            failures.setdefault(key, []).append(time.time())
+
+    def _client(request) -> str:
+        return request.client.host if request.client else "local"
+
+    def _new_session(user: dict | None) -> str:
+        token = secrets.token_urlsafe(32)
+        sessions[token] = ({"username": user["username"], "role": user["role"], "user_id": user["id"]}
+                           if user else {"username": "demo", "role": "admin", "user_id": None})
+        sessions[token]["created"] = time.time()
+        return token
+
     def _session(request) -> dict | None:
-        return sessions.get(request.cookies.get(COOKIE))
+        """The signed-in session, with its role read fresh from the users table."""
+        from overseer.auth import get_user
+        token = request.cookies.get(COOKIE)
+        sess = sessions.get(token)
+        if not sess:
+            return None
+        if time.time() - sess.get("created", 0) > SESSION_SECONDS:
+            sessions.pop(token, None)
+            return None
+        if sess.get("user_id"):
+            user = get_user(sess["username"])
+            if not user or user["id"] != sess["user_id"]:
+                sessions.pop(token, None)
+                return None
+            sess["role"] = user["role"]
+        return sess
 
     def signed_in(request) -> bool:
         return _session(request) is not None
@@ -278,36 +324,32 @@ def create_app(password: str, demo: bool = True) -> Starlette:
     def login(request, body):
         from overseer.auth import users_exist, get_user, check_password
         if users_exist():
-            # User-mode login
-            if failures[0] >= MAX_FAILURES:
-                return _error("too many failures: restart the app", 429)
-            username = str(body.get("username", "")).strip()
+            # User-mode login: failures count per account and per address
+            username = str(body.get("username", "")).strip()[:80]
             pw       = str(body.get("password", ""))
+            if _locked(username, request):
+                return _error("too many failed sign-ins: try again in 15 minutes", 429)
             user     = get_user(username)
             if not user or not check_password(pw, user["password_hash"]):
-                failures[0] += 1
+                _failed(username, request)
                 return _error("wrong credentials", 401)
             # Reject users who have not completed setup
             if user["password_hash"] == "!disabled":
                 return _error("account not yet set up — use the setup link", 403)
-            failures[0] = 0
-            token = secrets.token_urlsafe(32)
-            sessions[token] = {
-                "username": user["username"], "role": user["role"], "user_id": user["id"]
-            }
+            failures.pop("user:" + username, None)
+            token = _new_session(user)
             response = _reply({"ok": True, "role": user["role"], "username": user["username"]})
             response.set_cookie(COOKIE, token, httponly=True, samesite="strict")
             return response
         else:
             # Shared-password mode (tests + first-run before any users exist)
-            if failures[0] >= MAX_FAILURES:
-                return _error("too many wrong passwords: restart the app", 429)
+            if _locked("demo", request):
+                return _error("too many wrong passwords: try again in 15 minutes", 429)
             if not password_ok(body.get("password")):
-                failures[0] += 1
+                _failed("demo", request)
                 return _error("wrong password", 401)
-            failures[0] = 0
-            token = secrets.token_urlsafe(32)
-            sessions[token] = {"username": "demo", "role": "admin", "user_id": None}
+            failures.pop("user:demo", None)
+            token = _new_session(None)
             response = _reply({"ok": True, "role": "admin", "username": "demo"})
             response.set_cookie(COOKIE, token, httponly=True, samesite="strict")
             return response
@@ -739,14 +781,17 @@ def create_app(password: str, demo: bool = True) -> Starlette:
             return _error("enter your name", 400)
 
         # Password check: bcrypt against user's own hash in user-mode, shared password in demo-mode
+        if _locked(sess["username"], request):
+            return _error("too many wrong passwords: try again in 15 minutes", 429)
         given_pw = body.get("password")
         if users_exist() and sess.get("user_id"):
             user = get_user(sess["username"])
-            if not user or not _chk(str(given_pw or ""), user["password_hash"]):
-                return _error("wrong password", 403)
+            ok = bool(user) and _chk(str(given_pw or ""), user["password_hash"])
         else:
-            if not password_ok(given_pw):
-                return _error("wrong password", 403)
+            ok = password_ok(given_pw)
+        if not ok:
+            _failed(sess["username"], request)
+            return _error("wrong password", 403)
 
         approval_id = request.path_params["approval"]
         found = _rows(
@@ -1089,6 +1134,8 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         job_rows = _rows("SELECT id FROM jobs WHERE id=?", job_id)
         if not job_rows:
             return _error("no such job", 404)
+        if not projects_mod.can_view_job(_session(request), job_id):
+            return _error("you are not on this job", 403)
         rows = _rows(
             "SELECT vendor, payload, day FROM events"
             " WHERE job_id=? AND event_type='document_received' ORDER BY day",
@@ -1110,12 +1157,18 @@ def create_app(password: str, demo: bool = True) -> Starlette:
     # ── CHAT ─────────────────────────────────────────────────────────────────
 
     def chat(request, body):
+        fields = {"message": "", "job_id": "", "image_b64": "", "filename": "image.png",
+                  "audio_b64": "", "audio_fmt": "webm"}
+        if any(not isinstance(body.get(k, d), str) for k, d in fields.items()):
+            return _error("message fields must be text", 400)
         message   = body.get("message", "").strip()[:500]
         job_id    = body.get("job_id", "").strip()
         image_b64 = body.get("image_b64", "").strip()
         filename  = body.get("filename", "image.png").strip() or "image.png"
         audio_b64 = body.get("audio_b64", "").strip()
         audio_fmt = body.get("audio_fmt", "webm").strip().lstrip(".") or "webm"
+        if job_id and not projects_mod.can_view_job(_session(request), job_id):
+            return _error("you are not on this job", 403)
 
         # ── VOICE branch ──────────────────────────────────────────────────────
         if audio_b64:
@@ -1221,7 +1274,9 @@ def create_app(password: str, demo: bool = True) -> Starlette:
 
     def send_chat_email(request, body):
         draft    = body.get("draft")
-        job_id   = body.get("job_id", "").strip()
+        job_id   = str(body.get("job_id") or "").strip()
+        if job_id and not projects_mod.can_view_job(_session(request), job_id):
+            return _error("you are not on this job", 403)
         if not isinstance(draft, dict):
             return _error("draft object required", 400)
         vendor = _load_vendor_db().get(str(draft.get("vendor_code") or ""))
@@ -1332,15 +1387,19 @@ def create_app(password: str, demo: bool = True) -> Starlette:
         Middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])])
 
 
-def prepare_database():
-    """Create the tables, then the demo accounts. Safe to repeat: existing users are kept."""
+def prepare_database(demo: bool = True) -> dict:
+    """Create the tables, then the three accounts. Safe to repeat: existing users are kept.
+
+    Demo mode keeps the documented <role>123 test passwords. Live mode never does:
+    a password missing from the environment is generated. Returns the passwords used.
+    """
     from overseer.auth import seed_demo_users
     init_db()
-    seed_demo_users({
-        "admin":   os.getenv("OVERSEER_ADMIN_PASSWORD",   "admin123"),
-        "manager": os.getenv("OVERSEER_MANAGER_PASSWORD", "manager123"),
-        "junior":  os.getenv("OVERSEER_JUNIOR_PASSWORD",  "junior123"),
-    })
+    credentials = {role: os.getenv(f"OVERSEER_{role.upper()}_PASSWORD")
+                   or (role + "123" if demo else secrets.token_urlsafe(12))
+                   for role in ("admin", "manager", "junior")}
+    seed_demo_users(credentials)
+    return credentials
 
 
 def main(argv=None):
@@ -1353,8 +1412,15 @@ def main(argv=None):
     args = parser.parse_args(argv)
     password = os.getenv("OVERSEER_APP_PASSWORD") or secrets.token_urlsafe(9)
 
-    prepare_database()
-    print("Accounts: admin, manager, junior (passwords from .env, else <role>123)")
+    from overseer.auth import get_user
+    init_db()
+    new = [role for role in ("admin", "manager", "junior") if not get_user(role)]
+    credentials = prepare_database(demo=not args.live)
+    if not args.live:
+        print("Accounts: admin, manager, junior (passwords from .env, else <role>123: demo only)")
+    for role in new:
+        if args.live and not os.getenv(f"OVERSEER_{role.upper()}_PASSWORD"):
+            print(f"Created {role} with password {credentials[role]}  (shown once; change it after sign-in)")
 
     print(f"Open      http://127.0.0.1:{args.port}")
     uvicorn.run(create_app(password, demo=not args.live), host="127.0.0.1", port=args.port,
