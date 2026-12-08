@@ -1,8 +1,9 @@
 # Known issues
 
 Found by code review on 3 December 2026 at commit 0ee3ffe. Issues 1 to 5 are fixed, with
-tests in `tests/test_issues.py`. Issues 6 to 11 and 13 are open.
-Issue 12, found in browser testing, is also fixed.
+tests in `tests/test_issues.py`. Issue 12, found in browser testing, is also fixed.
+Issues 6 to 11 and 13 were fixed on 8 December 2026 (branch `production-hardening`).
+The break-test findings from that day are in [PRODUCTION_RISKS.md](PRODUCTION_RISKS.md).
 "Reproduced" means a script showed the behaviour. "Code reading" means it did not run.
 
 ## Fixed
@@ -15,18 +16,13 @@ Issue 12, found in browser testing, is also fixed.
 | 4 | With no site delivery date, warranty expiry assumes no suspended days | Expiry can be shown later than it really is, with no warning | `clocks.warranty_clocks` | Reproduced |
 | 5 | A purchase order against an expired quote carries no warning | The approver is not told the quote has lapsed | `planner.validate`, approval screens | Reproduced |
 | 12 | The app stopped refreshing once a job finished | New requests needed a page reload | `web/app.js` | Checked in browser |
-
-## Open
-
-| # | Issue | Effect | Where | Evidence |
-|---|---|---|---|---|
-| 6 | Extension warning still says "must reach by" after that date has passed | Missed deadline is not called out | `clocks.extension_request` | Reproduced |
-| 7 | Planner prompt always says energization is 1 June 2027 | Planner reasons from an old date after day 19 | `planner.build_prompt` | Code reading |
-| 8 | Wrong passwords on the approve action are not counted | Unlimited guesses for someone already signed in | `webapp.decide` | Code reading |
-| 9 | Demo cache key ignores the seed and model options | `--seed` changes nothing in demo mode | `llm._cache_key` | Code reading |
-| 10 | If sending raises an error, the job stays "running" | A terminal run shows a traceback and no failed state | `daily_loop.run_job` | Code reading |
-| 11 | An approval given just after a running job's last send waits for the next run | Approved message is not sent until rerun | `webapp.decide` | Code reading |
-| 13 | After a random kill and resume, the saved log can differ from an uninterrupted run (seen once: `tests/test_daily_loop.py::test_killed_runs_end_identical_to_an_unkilled_run`, "run 1 diverged"; passed on rerun) | Breaks the kill-resume guarantee, intermittently | conflict and fact rows in `truth_recall` / `daily_loop._check_facts` replay | Reproduced once; the test only checks anything since it loads the demo scenario |
+| 6 | Extension warning still said "must reach by" after that date had passed | Now says the date has passed and to send it at once | `clocks.extension_request` | `tests/test_correctness.py` |
+| 7 | Planner prompt always said energization is 1 June 2027 | The prompt now carries the current date | `planner.build_prompt` | `tests/test_correctness.py` |
+| 8 | Wrong passwords on the approve action were not counted | They count toward the account lock | `webapp.decide` | `tests/test_hierarchy.py` |
+| 9 | Demo cache ignored the seed | Another seed uses its own cache file | `llm.CACHE_FILE` | `tests/test_correctness.py` |
+| 10 | If a job raised an error, it stayed "running" | It is marked failed and the error is logged | `daily_loop.run_job` | `tests/test_robustness.py` |
+| 11 | An approval just after a running job's last send waited for a rerun | It is sent as soon as the runner stops | `webapp.decide`, `run_job` | `tests/test_sending.py` |
+| 13 | After a kill between a fact's insert and its conflict check, the older value could win | A fact supersedes only facts stored before it; 30 targeted kills, 0 divergences | `truth_recall.check_conflict` | `tests/test_truth_recall.py` |
 
 ## Gaps (not bugs, but judges may notice)
 

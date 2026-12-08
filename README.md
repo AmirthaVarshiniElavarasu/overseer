@@ -58,7 +58,10 @@ Copy-Item .env.example .env   # then edit .env to set port and optional SMTP
 Or just double-click **`run.bat`** in Explorer.
 
 Open the printed URL in a browser and sign in. The app uses saved model replies by default,
-so the full 21-day run completes in seconds.
+so the full 21-day run completes in seconds and needs no model server: the saved replies and
+embeddings are in `demo_cache/`. Demo mode creates the test accounts `admin`, `manager` and
+`junior` with the passwords `<role>123`. With `--live`, those defaults are never used: set
+`OVERSEER_<ROLE>_PASSWORD`, or the app generates passwords and prints them once.
 
 **Optional flags**
 
@@ -81,19 +84,20 @@ python -m overseer.approve list
 
 ## Web UI
 
-The dashboard is a dark single-page app served on `http://127.0.0.1:8000`.
+A single-page app with no build step, served on `http://127.0.0.1:7788` by `run.sh`
+(`python -m overseer.webapp` alone uses port 8000). It loads nothing from the internet; its
+fonts are bundled. Hi-vis hazard stripes mark only the things that wait for a person.
 
-| Tab | What it shows |
+| Screen | What it shows |
 |---|---|
-| **Overview** | Four live stat tiles (vendors at risk, awaiting approval, messages sent, duplicates), the X-Ray supply-chain graph, a **Gantt delivery timeline** for all vendors, visual clock cards for every deadline, and the daily log with a day picker |
-| **Approvals** | Document-style cards — each pending action shows the exact source quote that raised it, any injection warnings, and an approve / reject form requiring your name, "yes", and the password |
-| **Messages** | The full outbox with recipient, action type and message text |
-| **Evidence** | Every extracted fact paired with the sentence it came from in the original document |
-| **Activity** | Colour-coded audit feed with an icon per action type |
+| **Overview** | Days to energization with an honest verdict, the decision waiting for you, five figures, what needs attention, deadlines, shared suppliers and the delivery timeline |
+| **Approvals** | One permit per request: what will be sent, to whom, the rule it trips, and a sign-off with name, password and a typed "yes" |
+| **Evidence** | Every extracted fact next to the sentence it came from |
+| **Messages** | The outbox: who received what, and when |
+| **Activity** | Everything Overseer did, day by day, searchable |
+| **Projects, Assistant, Team** | Project documents and jobs, questions about a job, and people and roles |
 
-The sidebar holds the job selector, Start / Kill controls and an animated progress bar with a
-shimmer sweep while a job runs. Toast notifications confirm start, kill and approval decisions.
-All vendor and document text is rendered as plain text — never as HTML markup.
+All vendor and document text is rendered as plain text, never as HTML markup.
 
 ## What it does
 
@@ -193,7 +197,7 @@ To set `OVERSEER_DEMO` as an environment variable before running:
 ## Tests
 
 ```bash
-pytest -q                                        # 230 tests, about two minutes
+pytest -q                                        # 390 tests, about two and a half minutes
 python -m overseer.wargame --runs 100 --seed 42  # about five minutes
 ```
 
@@ -226,11 +230,13 @@ gate, **not** model accuracy. Its vendor replies are scripted and do not react t
   their rules were written against these same documents.
 - **X-Ray matches names exactly.** An unnamed or differently spelled factory is missed.
 - **The vector database is filled but not searched** yet.
-- **Truth Recall is not built:** a changed fact does not reopen earlier decisions.
+- **Truth Recall matches exactly:** a conflict is found only when vendor and field match.
 - **Risk stays measured against 1 June** after energization moves.
 - **Clocks understand one storage clause**, the one in the test warranty.
-- **The web app is for one computer.** One shared password, no user accounts, not for a network.
+- **The web app is for one computer or a trusted network.** Accounts, roles and sessions are
+  kept in memory by one process, so a restart signs everyone out.
 - **`setup.sh` has not been tried on a new machine.**
-- Open bugs are listed in [issue.md](issue.md).
+- Known issues are in [issue.md](issue.md); the break-test results are in
+  [PRODUCTION_RISKS.md](PRODUCTION_RISKS.md).
 
 Team checks are in [TEAM_CHECK_GUIDE.md](TEAM_CHECK_GUIDE.md).

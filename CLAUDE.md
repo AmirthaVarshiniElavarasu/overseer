@@ -19,7 +19,8 @@ Target: Project Alpha — 2-hall data-centre, energization June 1 2027
 
 ## Commands
 
-Run from the repo root with `.venv` active and Ollama running (`bash setup.sh` once).
+Run from the repo root with `.venv` active (`bash setup.sh` once). Demo mode replays
+`demo_cache/` (replies and embeddings) and needs no Ollama; `--live` and new documents do.
 
 ```bash
 pytest -q                                          # full suite (~2 min, uses fakes, no models)
