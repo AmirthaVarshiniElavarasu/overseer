@@ -7,7 +7,7 @@ from overseer.db import init_db
 from overseer.mailbox import Mailbox
 from tests.fakes import fake_embed, fake_planner, fake_specialist
 
-JOB_ID = "alpha-test"
+JOB_ID = "helix-test"
 
 
 def slow_planner(prompt):
@@ -25,7 +25,7 @@ def main():
     init_db()
     mailbox = SlowMailbox(sys.argv[1])
     print("ready", flush=True)
-    create_job(JOB_ID, seed=42)
+    create_job(JOB_ID, seed=42, load_scenario=True)
     run_job(JOB_ID, slow_planner, fake_specialist, fake_embed, mailbox)
 
 

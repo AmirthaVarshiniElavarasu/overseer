@@ -7,6 +7,7 @@ Matching is exact (Rule 1): a differently spelled or unnamed factory is not
 found. Disruption length and probability are ASSUMPTIONS.
 """
 import json
+import os
 import re
 from datetime import date, timedelta
 
@@ -17,9 +18,9 @@ from overseer import reader
 from overseer.db import get_conn
 from overseer.forecast import (DELAY_COST_PER_DAY_INR, MITIGATION_COST_INR,
                                value_of_information)
-from overseer.specialists import ENERGIZATION
+from overseer.specialists import ENERGIZATION, SUB_PATTERN
 
-SUB = re.compile(r"\bTEST-SUB-[A-D]\b")
+SUB = re.compile(rf"\b(?:{SUB_PATTERN})\b")
 DISRUPTION_DAYS = 56
 DISRUPTION_PROBABILITY = 0.2
 
@@ -31,8 +32,14 @@ def _rows(sql, *args) -> list:
     return rows
 
 
-def find_links(job_id: str, day: int) -> list:
-    """One (vendor, supplier) link per document line, from documents up to this day."""
+def find_links(job_id: str, day: int, embed=None, vendor_docs=None) -> list:
+    """
+    One (vendor, supplier) link per document line, from documents up to this day.
+    When embed and vendor_docs are provided, also runs a semantic search through
+    ChromaDB for chunks about sub-suppliers, catching references the regex misses.
+    """
+    from overseer.vectors import query_similar
+
     docs, links = {}, {}
     for event in _rows("SELECT vendor, payload FROM events WHERE job_id=? AND day<=?"
                        " AND event_type='document_received' ORDER BY day, id", job_id, day):
@@ -48,9 +55,22 @@ def find_links(job_id: str, day: int) -> list:
         if fact["doc_name"] in docs:
             add(fact["vendor"], fact["value"], fact["doc_name"], fact["source_text"])
     for name, (vendor, text) in docs.items():
-        for line in (text or reader.read_text(reader.DATA / name)).splitlines():
+        try:
+            _doc_text = text or reader.read_text(reader.DATA / name)
+        except (FileNotFoundError, OSError):
+            _doc_text = ""
+        for line in _doc_text.splitlines():
             for sub in SUB.findall(line):
                 add(vendor, sub, name, " ".join(line.split()))
+
+    # semantic pass: find chunks about sub-suppliers that the regex may have missed
+    if embed and vendor_docs:
+        query = "sub-supplier manufacturer component made by another company factory"
+        for chunk in query_similar(vendor_docs, embed, query, job_id, n_results=10):
+            for sub in SUB.findall(chunk["text"]):
+                add(chunk["vendor"], sub, chunk["doc_name"],
+                    " ".join(chunk["text"].split())[:200])
+
     return [links[key] for key in sorted(links)]
 
 
@@ -95,9 +115,10 @@ def joint_risk(vendors: list, forecasts: list, disruption_days=DISRUPTION_DAYS,
     return result
 
 
-def analyse(job_id: str, day: int, forecasts: list) -> tuple:
+def analyse(job_id: str, day: int, forecasts: list,
+            embed=None, vendor_docs=None) -> tuple:
     """(shared suppliers with evidence and risk, all links)."""
-    links = find_links(job_id, day)
+    links = find_links(job_id, day, embed=embed, vendor_docs=vendor_docs)
     shared = []
     for sub, vendors in shared_suppliers(build_graph(links)).items():
         shared.append({"sub": sub, "vendors": vendors,

@@ -117,7 +117,86 @@ def init_db():
             detail TEXT,
             created_at TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS projects (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            description TEXT,
+            status TEXT DEFAULT 'active',
+            created_by TEXT,
+            created_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS project_members (
+            project_id TEXT,
+            user_id TEXT,
+            added_by TEXT,
+            added_at TEXT,
+            PRIMARY KEY (project_id, user_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            username TEXT UNIQUE NOT NULL,
+            role TEXT NOT NULL CHECK(role IN ('admin','manager','junior')),
+            reports_to TEXT REFERENCES users(id),
+            password_hash TEXT NOT NULL,
+            setup_token TEXT,
+            setup_token_expires TEXT,
+            setup_token_attempts INTEGER DEFAULT 0,
+            created_at TEXT,
+            created_by TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username
+            ON users(username);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_setup_token
+            ON users(setup_token) WHERE setup_token IS NOT NULL;
+
+        -- Documents uploaded to a project; each job reads a copy of them
+        CREATE TABLE IF NOT EXISTS project_documents (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL,
+            vendor TEXT NOT NULL,
+            doc_name TEXT NOT NULL,
+            text TEXT NOT NULL,
+            uploaded_by TEXT,
+            uploaded_at TEXT,
+            UNIQUE (project_id, doc_name)
+        );
+
+        -- A custom job's plan, made before the job starts
+        CREATE TABLE IF NOT EXISTS job_briefs (
+            id TEXT PRIMARY KEY,
+            project_id TEXT,
+            instruction TEXT,
+            brief TEXT,        -- JSON: summary, steps, questions
+            created_by TEXT,
+            created_at TEXT
+        );
+
+        -- A custom job's answer, with verified quotes (Rule 7)
+        CREATE TABLE IF NOT EXISTS job_reports (
+            job_id TEXT PRIMARY KEY,
+            report TEXT,       -- JSON in the Rule 11 tool format
+            created_at TEXT
+        );
+
+        -- Juniors who may view a job
+        CREATE TABLE IF NOT EXISTS job_assignees (
+            job_id TEXT,
+            user_id TEXT,
+            assigned_by TEXT,
+            assigned_at TEXT,
+            PRIMARY KEY (job_id, user_id)
+        );
     """)
+    # Add columns that older databases do not have
+    for table, column in [("jobs", "project_id"), ("jobs", "job_type"),
+                          ("jobs", "created_by"), ("jobs", "instruction"),
+                          ("jobs", "brief"), ("projects", "manager")]:
+        cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+        if column not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
     conn.commit()
     conn.close()
 

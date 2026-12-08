@@ -10,6 +10,8 @@ import sys
 import time
 from pathlib import Path
 
+_KILL_CODE = 1 if sys.platform == "win32" else -signal.SIGKILL
+
 from overseer.db import get_conn
 from overseer.mailbox import Mailbox
 from overseer.outbox import mark_sent, pending_actions, queue_action
@@ -77,7 +79,7 @@ def test_pending_actions_returned():
 def test_kill_between_send_and_mark_sent(temp_state):
     mailbox_path = temp_state / "mailbox.db"
     first = start_worker(mailbox_path, "--die-after-send")
-    assert first.wait(timeout=30) == -signal.SIGKILL
+    assert first.wait(timeout=30) == _KILL_CODE
     assert len(Mailbox(mailbox_path).delivered_keys()) == 1
     assert len(pending_actions(JOB_ID)) == N_ACTIONS  # nothing marked sent yet
 
@@ -97,7 +99,7 @@ def test_10_random_sigkill_runs_no_duplicates(temp_state, monkeypatch):
             proc = start_worker(mailbox_path)
             time.sleep(rng.uniform(0.0, 0.25))
             proc.kill()
-            kills += proc.wait(timeout=30) == -signal.SIGKILL
+            kills += proc.wait(timeout=30) == _KILL_CODE
 
         assert start_worker(mailbox_path).wait(timeout=30) == 0
         assert_exactly_once(Mailbox(mailbox_path))

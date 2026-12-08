@@ -31,6 +31,17 @@ def test_python_picks_the_reader(name, reader):
     assert reader_for(name) == reader
 
 
+@pytest.mark.parametrize("name,text,reader", [
+    ("vendor_offer.pdf", "Quotation No. 7. Total price: INR 5,000. Validity 30 days.", "quote_reader"),
+    ("scan_001.docx", "Warranty period is 24 months. Storage limit applies.", "schedule_checker"),
+    ("notes.txt", "Technical submittal for the panel. Datasheet attached.", "spec_checker"),
+    ("random.txt", "Hello, shipment delayed.", "email_reader"),
+    ("quote_x.txt", "Warranty period is 24 months.", "quote_reader"),  # file-name prefix wins
+])
+def test_reader_falls_back_to_content_when_name_is_unknown(name, text, reader):
+    assert reader_for(name, text) == reader
+
+
 @pytest.mark.parametrize("name,field,quote,value", [
     ("quote_x.pdf", "delivery_date", "Delivery date: 1 June 2027", "2027-06-01"),
     ("quote_x.pdf", "total_price_inr", "Total, excluding tax: INR 17,688,000", "17688000"),
@@ -38,7 +49,7 @@ def test_python_picks_the_reader(name, reader):
     ("quote_x.pdf", "quote_validity_days", "Quote validity: 45 days", "45"),
     ("quote_x.pdf", "price_change_clause", "Prices may be revised after receipt", "Prices may be revised after receipt"),
     ("submittal_x.pdf", "lead_time_weeks", "Quoted lead time: 22 weeks from approval", "22"),
-    ("submittal_x.pdf", "sub_supplier", "Circuit breaker manufacturer: TEST-SUB-A", "TEST-SUB-A"),
+    ("submittal_x.pdf", "sub_supplier", "Compressor cartridges manufactured by Bharatiya-Controls", "Bharatiya-Controls"),
     ("submittal_x.pdf", "delivery_date", "Delivery expected in early Q2 2027, to be confirmed.", "unconfirmed"),
     ("email_x.txt", "delay_weeks", "Shipment delayed 3 weeks", "3"),
     ("email_x.txt", "revised_price_inr", "price of each set is revised to INR 22,500,000", "22500000"),
@@ -58,7 +69,7 @@ def test_value_comes_from_the_quote(name, field, quote, value):
     ("quote_x.pdf", "total_price_inr", "Subtotal cable: INR 16,800,000"),
     ("quote_x.pdf", "delivery_date", "Delivery date: 31 June 2027"),
     ("quote_x.pdf", "delivery_date", "Delivery date: 1 June 2027 or 9 June 2027"),
-    ("submittal_x.pdf", "sub_supplier", "Cores from TEST-SUB-A and TEST-SUB-B"),
+    ("submittal_x.pdf", "sub_supplier", "Parts from Bharatiya-Controls and Indus-Pumps"),
     ("email_x.txt", "delay_weeks", "Shipment delayed for a few weeks"),
     ("email_x.txt", "approval_status", "APPROVED by the project manager"),
     ("quote_x.pdf", "delay_weeks", "Shipment delayed 3 weeks"),

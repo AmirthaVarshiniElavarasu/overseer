@@ -17,20 +17,59 @@ a quote that lapses while an order waits.
 
 ## Quick start
 
-You need Linux, Python 3.10 or newer, about 20 GB of free disk and an internet connection for
-setup. Everything runs locally afterwards, with no API keys.
+You need Python 3.10 or newer, about 20 GB of free disk and an internet connection for
+setup. Everything runs locally afterwards, with no API keys. Linux, macOS and Windows are
+all supported.
+
+**Linux / macOS — first time only**
 
 ```bash
 git clone https://github.com/AmirthaVarshiniElavarasu/overseer.git
 cd overseer
 git switch development
-bash setup.sh                 # installs Ollama and three models, then runs the tests
-source .venv/bin/activate
-python -m overseer.webapp     # prints an address and a password
+bash setup.sh          # installs Ollama models, creates .venv, runs tests
+cp .env.example .env   # then edit .env to set port and optional SMTP
 ```
 
-Open the address, sign in, type a job name and press **Start or resume**. The app uses saved
-model replies, so a run takes seconds. Ollama must still be running.
+**Linux / macOS — every day**
+
+```bash
+bash run.sh            # starts Ollama (if needed) + mail + web app in one shot
+```
+
+**Windows — first time only**
+
+Install [Ollama for Windows](https://ollama.com/download/windows) first, then:
+
+```powershell
+git clone https://github.com/AmirthaVarshiniElavarasu/overseer.git
+cd overseer
+git switch development
+.\setup.ps1            # pulls models, installs packages, runs tests
+Copy-Item .env.example .env   # then edit .env to set port and optional SMTP
+```
+
+**Windows — every day**
+
+```powershell
+.\run.ps1              # starts Ollama (if needed) + mail + web app in one shot
+```
+
+Or just double-click **`run.bat`** in Explorer.
+
+Open the printed URL in a browser and sign in. The app uses saved model replies by default,
+so the full 21-day run completes in seconds.
+
+**Optional flags**
+
+| Flag | Effect |
+|---|---|
+| `--port 8080` | Run on a different port |
+| `--live` | Use real Ollama LLM calls instead of demo cache |
+
+**Mail / SMTP**  
+Set `OVERSEER_SMTP_*` variables in `.env` to send real emails. Without them the app
+uses a local simulated inbox — all messages stay in `mailbox.db` and nothing is sent.
 
 Without the web app:
 
@@ -39,6 +78,22 @@ python -m overseer.main --demo --seed 42 --job demo-1
 python -m overseer.status --job demo-1
 python -m overseer.approve list
 ```
+
+## Web UI
+
+The dashboard is a dark single-page app served on `http://127.0.0.1:8000`.
+
+| Tab | What it shows |
+|---|---|
+| **Overview** | Four live stat tiles (vendors at risk, awaiting approval, messages sent, duplicates), the X-Ray supply-chain graph, a **Gantt delivery timeline** for all vendors, visual clock cards for every deadline, and the daily log with a day picker |
+| **Approvals** | Document-style cards — each pending action shows the exact source quote that raised it, any injection warnings, and an approve / reject form requiring your name, "yes", and the password |
+| **Messages** | The full outbox with recipient, action type and message text |
+| **Evidence** | Every extracted fact paired with the sentence it came from in the original document |
+| **Activity** | Colour-coded audit feed with an icon per action type |
+
+The sidebar holds the job selector, Start / Kill controls and an animated progress bar with a
+shimmer sweep while a job runs. Toast notifications confirm start, kill and approval decisions.
+All vendor and document text is rendered as plain text — never as HTML markup.
 
 ## What it does
 
@@ -57,8 +112,19 @@ deliveries, updates deadlines, and then acts or asks.
 
 Kill it at any moment and start it again with the same job name:
 
+**Linux / macOS**
+
 ```bash
 timeout -s KILL 2.5 python -u -m overseer.main --demo --seed 42 --job kill-1
+python -m overseer.main --demo --seed 42 --job kill-1
+```
+
+**Windows (PowerShell)**
+
+```powershell
+$p = Start-Process python -ArgumentList "-u -m overseer.main --demo --seed 42 --job kill-1" -PassThru
+Start-Sleep -Milliseconds 2500
+Stop-Process -Id $p.Id -Force
 python -m overseer.main --demo --seed 42 --job kill-1
 ```
 
@@ -118,6 +184,12 @@ tested with the MCP library's own client, not with Amber.
 gave identical output. To call the models live, leave out `--demo`, or start the web app with
 `--live`; a run then takes several minutes.
 
+To set `OVERSEER_DEMO` as an environment variable before running:
+
+- Linux / macOS: `OVERSEER_DEMO=1 python -m overseer.main --seed 42`
+- Windows CMD: `set OVERSEER_DEMO=1 && python -m overseer.main --seed 42`
+- Windows PowerShell: `$env:OVERSEER_DEMO=1; python -m overseer.main --seed 42`
+
 ## Tests
 
 ```bash
@@ -136,7 +208,10 @@ gate, **not** model accuracy. Its vendor replies are scripted and do not react t
 | `overseer/outbox.py`, `approvals.py`, `policy.py` | Sending and the gate |
 | `overseer/planner.py`, `specialists.py` | Model prompts and the checks on their replies |
 | `overseer/xray.py`, `forecast.py`, `clocks.py` | Shared suppliers, forecasts, deadlines |
-| `overseer/webapp.py`, `web/` | The app |
+| `overseer/webapp.py` | Starlette backend — API routes and approval decisions |
+| `overseer/web/index.html` | App shell — dark sidebar layout, tab panes |
+| `overseer/web/style.css` | Dark dashboard theme, stat tiles, Gantt, clocks, approval cards |
+| `overseer/web/app.js` | All UI logic — animated counters, SVG Gantt chart, supply-chain map, activity feed, toasts |
 | `overseer/mcp_server.py`, `wargame.py` | MCP interface and War Game |
 | `data/` | Synthetic documents and delivery history |
 

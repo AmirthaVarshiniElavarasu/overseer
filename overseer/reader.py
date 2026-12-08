@@ -2,13 +2,14 @@
 overseer/reader.py — Step 1, Read: extract text, chunk it, store it in ChromaDB.
 Chunk sizes count words, as a stand-in for tokens.
 """
+import os
 from functools import lru_cache
 from pathlib import Path
 
 import pdfplumber
 from docx import Document
 
-DATA = Path(__file__).parent.parent / "data" / "project_alpha"
+DATA = Path(__file__).parent.parent / "data" / os.getenv("OVERSEER_DATA_DIR", "helix")
 
 
 def read_text(path) -> str:
@@ -24,7 +25,7 @@ def _parse(path: Path, modified: int) -> str:
             return "\n".join(page.extract_text() or "" for page in pdf.pages)
     if path.suffix == ".docx":
         return "\n".join(p.text for p in Document(path).paragraphs)
-    return path.read_text()
+    return path.read_text(encoding="utf-8")
 
 
 def chunk(text: str, size: int = 500, overlap: int = 50) -> list:

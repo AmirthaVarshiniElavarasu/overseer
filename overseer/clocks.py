@@ -17,9 +17,9 @@ from overseer import reader
 from overseer.db import get_conn
 from overseer.forecast import document_date
 from overseer.planner import recipient_for
-from overseer.specialists import ENERGIZATION
+from overseer.specialists import ENERGIZATION, _env_date
 
-SIM_START = date(2026, 12, 1)
+SIM_START = _env_date("OVERSEER_SIM_START", date(2026, 12, 1))
 WARNING_CLOCKS = ("quote_validity", "extension_notice")
 
 
@@ -99,7 +99,11 @@ def compute_clocks(job_id: str, day: int) -> list:
                  for c in warranty_clocks(values, energization)] if warranty_doc else []
         if "quote_validity_days" in facts:
             doc = facts["quote_validity_days"]["doc_name"]
-            issued = document_date(texts[doc] or reader.read_text(reader.DATA / doc))
+            try:
+                _doc_text = texts[doc] or reader.read_text(reader.DATA / doc)
+            except (FileNotFoundError, OSError):
+                _doc_text = ""
+            issued = document_date(_doc_text)
             if issued:
                 expires = issued + timedelta(days=int(values["quote_validity_days"]))
                 found.append({**_clock("quote_validity", expires, f"quote dated {issued}",

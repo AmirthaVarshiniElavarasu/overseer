@@ -60,7 +60,7 @@ def test_a_missing_fact_means_no_clock(missing, gone):
 
 
 def run(temp_state, job="job-p7"):
-    create_job(job, seed=42)
+    create_job(job, seed=42, load_scenario=True)
     run_job(job, fake_planner, fake_specialist, fake_embed, Mailbox(temp_state / "m.db"))
     return job
 

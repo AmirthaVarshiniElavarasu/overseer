@@ -124,7 +124,7 @@ def test_reject_sends_nothing(client, mailbox):
 
 def test_job_view(client, mailbox):
     login(client)
-    create_job("web-2", seed=42)
+    create_job("web-2", seed=42, load_scenario=True)
     run_job("web-2", fake_planner, fake_specialist, fake_embed, mailbox)
     view = client.get("/api/jobs/web-2?day=12").json()
     assert view["days_done"] == 21 and view["running"] is False
@@ -184,7 +184,7 @@ def test_start_stop_and_one_runner_at_a_time(client, monkeypatch):
 def test_page_loads_nothing_from_the_internet_and_never_writes_html():
     web = ROOT / "overseer" / "web"
     for path in web.iterdir():
-        text = path.read_text().replace("http://www.w3.org/2000/svg", "")
+        text = path.read_text(encoding="utf-8").replace("http://www.w3.org/2000/svg", "")
         assert not re.search(r"https?://", text), path.name
         assert "innerHTML" not in text and "insertAdjacentHTML" not in text, path.name
 
@@ -198,5 +198,125 @@ def test_page_is_served_with_a_content_policy(client):
 
 
 def test_approval_cards_warn_about_a_lapsed_quote():
-    source = (Path(__file__).parent.parent / "overseer" / "webapp.py").read_text()
+    source = (Path(__file__).parent.parent / "overseer" / "webapp.py").read_text(encoding="utf-8")
     assert "live_warnings" in source
+
+
+# --- upload tests ---
+
+@pytest.fixture
+def authed(client, monkeypatch):
+    # Patch llm so upload tests never call real ollama
+    import overseer.llm as _llm
+    monkeypatch.setattr(_llm, "call_specialist",
+                        lambda p, **_: fake_specialist(p))
+    monkeypatch.setattr(_llm, "embed", fake_embed)
+    login(client)
+    create_job("web-upload", seed=42)
+    return client
+
+
+def _upload(client, job_id, vendor, filename, content, content_type="text/plain"):
+    return client.post(
+        f"/api/jobs/{job_id}/upload",
+        content=content.encode() if isinstance(content, str) else content,
+        headers={"X-Overseer": "1",
+                 "X-Upload-Vendor": vendor,
+                 "X-Upload-Filename": filename,
+                 "Content-Type": content_type})
+
+
+def test_upload_requires_auth(client):
+    r = _upload(client, "web-upload", "TEST-VENDOR-A", "doc.txt", "hello")
+    assert r.status_code == 401
+
+
+def test_upload_known_job(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "quote_test.txt",
+                "Date: 1 June 2027\nTotal price: INR 5,000,000")
+    assert r.status_code == 200
+    data = r.json()
+    assert data.get("event_id")
+    # Rule 3: a document sent to a job through the assistant waits for a person
+    assert data.get("pending_approval") is True and data.get("approval_id")
+
+
+def test_upload_inserts_event(authed, temp_state):
+    from overseer.db import get_conn
+    _upload(authed, "web-upload", "TEST-VENDOR-A", "email_test.txt",
+            "Shipment delayed 3 weeks")
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT * FROM events WHERE job_id='web-upload' AND event_type='document_received'"
+        " AND vendor='TEST-VENDOR-A'").fetchall()
+    conn.close()
+    assert len(rows) >= 1
+
+
+def test_upload_rejects_unknown_job(authed):
+    r = _upload(authed, "no-such-job", "TEST-VENDOR-A", "doc.txt", "hello")
+    assert r.status_code == 404
+
+
+def test_upload_rejects_missing_vendor(authed):
+    r = client_upload_raw(authed, "web-upload", "", "doc.txt", "hello")
+    assert r.status_code == 400
+
+
+def client_upload_raw(client, job_id, vendor, filename, content):
+    return client.post(
+        f"/api/jobs/{job_id}/upload",
+        content=content.encode() if isinstance(content, str) else content,
+        headers={"X-Overseer": "1",
+                 "X-Upload-Vendor": vendor,
+                 "X-Upload-Filename": filename,
+                 "Content-Type": "text/plain"})
+
+
+def test_upload_rejects_bad_extension(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "file.exe", "data")
+    assert r.status_code == 400
+
+
+def test_upload_rejects_empty_file(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "quote_empty.txt", "")
+    assert r.status_code == 400
+
+
+def test_upload_rejects_oversized_file(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "quote_big.txt",
+                b"x" * (10 * 1024 * 1024 + 1))
+    assert r.status_code == 413
+
+
+def test_upload_rejects_undecodable_text(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "quote_bad.txt", b"\xff\xfe\x80\x81")
+    assert r.status_code == 400
+
+
+def test_upload_rejects_corrupt_pdf(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "quote_bad.pdf", b"not a pdf")
+    assert r.status_code == 400
+
+
+def test_upload_filename_cannot_escape_the_job_folder(authed):
+    r = _upload(authed, "web-upload", "TEST-VENDOR-A", "../../evil.txt", "Total price: INR 5,000")
+    assert r.status_code == 200
+    saved = ROOT / "data" / "uploads" / "web-upload" / "evil.txt"
+    try:
+        assert not (ROOT / "data" / "evil.txt").exists()
+        assert saved.exists()
+    finally:
+        saved.unlink(missing_ok=True)
+
+
+def test_the_page_script_is_valid_javascript():
+    """A syntax error stops the whole page: nothing, not even sign-in, would work."""
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    script = ROOT / "overseer" / "web" / "app.js"
+    done = subprocess.run([node, "--check", str(script)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

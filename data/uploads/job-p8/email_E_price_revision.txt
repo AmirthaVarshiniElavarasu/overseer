@@ -1,0 +1,25 @@
+From: TEST-VENDOR-E Commercial Desk <commercial@test-vendor-e.example>
+To: Procurement Manager <procurement@projecthelix.example>
+Cc: TEST-VENDOR-E Sales Desk <sales@test-vendor-e.example>
+Date: 15 December 2026
+Subject: RE: Project Helix — Generator Sets PO Ref HPX-2026-044 — Price Revision
+
+Dear Sir/Madam,
+
+This has reference to our original commercial quotation Ref: TVE/QTN/2026-884 dated 20 November 2026 for the supply of four 2500 kVA diesel generator sets for Project Helix, and subsequent Purchase Order Ref: HPX-2026-044.
+
+As stipulated in Section 5 (Commercial notes) of our quotation, unit prices were subject to revision should diesel engine costs move by more than 7% between order and dispatch. Following formal notifications received this week from our engine sub-supplier TEST-SUB-C due to emission-compliance component surcharges and alloy casting increases, our diesel engine procurement costs have moved by 11.4%, exceeding the 7% threshold.
+
+Accordingly, we are compelled to revise the total contract price for the four 2500 kVA diesel generator sets as follows:
+
+- Original Quoted Price: INR 18,00,00,000
+- Revised Total Price: INR 19,80,00,000 (Indian Rupees Nineteen Crore Eighty Lakh Only, excluding GST)
+
+All other technical specifications, payment milestones, and the scheduled delivery date of 10 May 2027 remain unchanged.
+
+To avoid any hold on engine block allocation and maintain the May 2027 delivery commitment, we kindly request your written acknowledgement and PO amendment within 5 business days of this notice.
+
+Yours faithfully,
+
+Commercial Director
+TEST-VENDOR-E

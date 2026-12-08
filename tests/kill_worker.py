@@ -4,6 +4,7 @@ It is safe to run any number of times.
 
 usage: python -m tests.kill_worker MAILBOX_PATH [--die-after-send]
 """
+import ctypes
 import os
 import signal
 import sys
@@ -29,7 +30,10 @@ class SlowMailbox(Mailbox):
         super().send(key, recipient, payload)
         if self.die_after_send:
             # Worst case: delivered, but not yet marked 'sent' in the outbox.
-            os.kill(os.getpid(), signal.SIGKILL)
+            if sys.platform == "win32":
+                ctypes.windll.kernel32.TerminateProcess(-1, 1)
+            else:
+                os.kill(os.getpid(), signal.SIGKILL)
         time.sleep(0.005)
 
 

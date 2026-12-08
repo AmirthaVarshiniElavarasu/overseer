@@ -14,9 +14,9 @@ import numpy as np
 
 from overseer import reader
 from overseer.db import get_conn
-from overseer.specialists import DATE, ENERGIZATION, LOW_FLOAT_DAYS, MONTHS
+from overseer.specialists import DATE, ENERGIZATION, LOW_FLOAT_DAYS, MONTHS, _parse_date
 
-HISTORY = Path(__file__).parent.parent / "data" / "delivery_history.csv"
+HISTORY = Path(os.getenv("OVERSEER_HISTORY", str(Path(__file__).parent.parent / "data" / "delivery_history.csv")))
 DELAY_COST_PER_DAY_INR = int(os.getenv("OVERSEER_DELAY_COST", "500000"))
 MITIGATION_COST_INR = int(os.getenv("OVERSEER_MITIGATION_COST", "2000000"))
 DELIVERY_FIELDS = ("delivery_date", "site_delivery_date", "lead_time_weeks")
@@ -25,7 +25,7 @@ DELIVERY_FIELDS = ("delivery_date", "site_delivery_date", "lead_time_weeks")
 def load_history(path=HISTORY) -> dict:
     """vendor -> list of actual/quoted ratios."""
     ratios = {}
-    with open(path, newline="") as handle:
+    with open(path, newline="", encoding="utf-8") as handle:
         for row in csv.DictReader(handle):
             ratios.setdefault(row["vendor"], []).append(
                 int(row["actual_days"]) / int(row["quoted_days"]))
@@ -49,13 +49,14 @@ def value_of_information(late_days, day_cost: int, mitigation_cost: int) -> int:
 
 
 def document_date(text: str):
-    """The 'Date: 9 November 2026' line. Case matters: 'Delivery date:' is not it."""
+    """The 'Date: ...' line at the top of a document. 'Delivery date:' is not it."""
     for line in text.splitlines():
-        before, marker, after = line.partition("Date: ")
-        found = DATE.match(after) if marker else None
-        if found:
-            day, month, year = found.groups()
-            return date(int(year), MONTHS.index(month.lower()) + 1, int(day))
+        _, marker, after = line.partition("Date: ")
+        if not marker:
+            continue
+        parsed = _parse_date(after.strip())
+        if parsed:
+            return date.fromisoformat(parsed)
     return None
 
 
@@ -132,7 +133,10 @@ def vendor_forecasts(job_id: str, up_to_day: int = None) -> list:
 
     history, results = load_history(), []
     for vendor, (_, fact) in sorted(newest.items()):
-        text = docs[fact["doc_name"]][1] or reader.read_text(reader.DATA / fact["doc_name"])
+        try:
+            text = docs[fact["doc_name"]][1] or reader.read_text(reader.DATA / fact["doc_name"])
+        except (FileNotFoundError, OSError):
+            text = ""
         results.append(forecast(fact, document_date(text), history.get(vendor, [])))
     return sorted(results, key=lambda r: (r["question_value_inr"] is not None,
                                           -(r["question_value_inr"] or 0), r["vendor"]))

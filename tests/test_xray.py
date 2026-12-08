@@ -40,7 +40,7 @@ def test_joint_risk_with_no_dates_is_not_priced():
 
 
 def run(temp_state, job="job-p8"):
-    create_job(job, seed=42)
+    create_job(job, seed=42, load_scenario=True)
     run_job(job, fake_planner, fake_specialist, fake_embed, Mailbox(temp_state / "m.db"))
     return job
 
@@ -52,11 +52,14 @@ def rows(sql):
     return out
 
 
+_SHARED_SUB = "Bharatiya-Controls"   # planted in submittal_B and submittal_D
+
+
 def test_finds_the_planted_link_once_both_documents_have_arrived(temp_state):
     job = run(temp_state)
     assert shared_suppliers(build_graph(find_links(job, 2))) == {}
     assert shared_suppliers(build_graph(find_links(job, 3))) == {
-        "TEST-SUB-A": ["TEST-VENDOR-B", "TEST-VENDOR-D"]}
+        _SHARED_SUB: ["TEST-VENDOR-B", "TEST-VENDOR-D"]}
     found = rows("SELECT day, detail FROM action_log WHERE action='xray'")
     assert [r["day"] for r in found] == [3]
 
@@ -67,7 +70,7 @@ def test_text_scan_finds_a_supplier_the_model_missed(temp_state):
     conn.execute("DELETE FROM facts WHERE field='sub_supplier'")
     conn.commit()
     conn.close()
-    assert "TEST-SUB-A" in shared_suppliers(build_graph(find_links(job, 21)))
+    assert _SHARED_SUB in shared_suppliers(build_graph(find_links(job, 21)))
 
 
 def test_each_linked_vendor_is_asked_once_without_naming_the_others(temp_state):
@@ -80,17 +83,18 @@ def test_each_linked_vendor_is_asked_once_without_naming_the_others(temp_state):
         message = json.loads(r["payload"])["message"]
         own = r["recipient"].split("-")[1][0].upper()
         assert set(re.findall(r"TEST-VENDOR-(\w)", message)) <= {own}
-        assert "TEST-SUB-A" in message and "not an order or an approval" in message
+        assert _SHARED_SUB in message and "not an order or an approval" in message
 
 
 def test_status_shows_the_shared_supplier(temp_state):
     result = daily_status(run(temp_state), 21)
     (shared,) = result["shared_suppliers"]
-    assert shared["sub"] == "TEST-SUB-A" and len(shared["evidence"]) == 2
+    assert shared["sub"] == _SHARED_SUB and len(shared["evidence"]) == 2
     assert result["needs_human"] is True
     text = render(result)
-    assert "Shared suppliers" in text and "TEST-SUB-A" in text and "ASSUMED" in text
-    assert {e["sub"] for e in result["supply_links"]} >= {"TEST-SUB-A", "TEST-SUB-B"}
+    assert "Shared suppliers" in text and _SHARED_SUB in text and "ASSUMED" in text
+    subs = {e["sub"] for e in result["supply_links"]}
+    assert _SHARED_SUB in subs and len(subs) >= 2
 
 
 def test_cached_text_is_refreshed_when_a_file_changes(tmp_path):
@@ -99,8 +103,8 @@ def test_cached_text_is_refreshed_when_a_file_changes(tmp_path):
     from overseer.reader import read_text
 
     path = tmp_path / "a.txt"
-    path.write_text("one")
+    path.write_text("one", encoding="utf-8")
     assert read_text(path) == "one"
-    path.write_text("two")
+    path.write_text("two", encoding="utf-8")
     os.utime(path, ns=(1, 1))
     assert read_text(path) == "two"

@@ -1,0 +1,76 @@
+TECHNICAL SUBMITTAL
+Bharat Climate Systems Ltd.
+Plot 14, MIDC Ambernath, Thane – 421 501, Maharashtra
+Registered Office: 302 Sunrise Chambers, Nariman Point, Mumbai – 400 021
+
+Document Reference  : BCS/HLX/SUB-B/0003/REV-0
+Submitted to        : Project Helix – MEP Procurement Team
+Project             : Project Helix, 500-bed Tertiary Care Hospital, Pune
+Date of Issue       : 14 November 2026
+Revision            : 0 – For Review and Approval
+
+─────────────────────────────────────────────────────────────────
+1. SCOPE OF SUPPLY
+─────────────────────────────────────────────────────────────────
+Bharat Climate Systems Ltd. offers to supply, install, test, and commission the
+central chilled-water plant for Project Helix as specified under package
+HLX-MEP-HVAC-01. The package covers:
+
+  • Four (4) water-cooled centrifugal chillers, each 600 TR nominal capacity
+  • Primary and secondary chilled-water pumps with VFD drives
+  • Cooling towers (four cells, 750 TR each) with drift eliminators
+  • Chemical dosing system for condenser and chilled-water circuits
+  • Plate heat exchangers for district-cooling interface
+  • All interconnecting GI ductwork, insulation, and pipe-work for the
+    mechanical plantroom located at Basement Level B2
+
+─────────────────────────────────────────────────────────────────
+2. TECHNICAL DATA – CENTRIFUGAL CHILLER
+─────────────────────────────────────────────────────────────────
+Nominal cooling capacity  : 600 TR (2110 kW) per unit at ARI conditions
+Refrigerant               : R-134a (HFC, zero ODP)
+COP at full load          : 6.1 (IPLV 7.4)
+Chilled-water supply/return: 7°C / 12°C
+Condenser water supply/return: 29°C / 34°C
+Electrical supply         : 415 V, 3-phase, 50 Hz
+Noise level (at 1 m)      : ≤ 83 dB(A) in free field
+
+─────────────────────────────────────────────────────────────────
+3. MAJOR COMPONENTS AND SUB-SUPPLIERS
+─────────────────────────────────────────────────────────────────
+Chiller compressor assemblies are manufactured by Bharatiya-Controls under a
+licensed manufacturing agreement for centrifugal compressor cartridges.
+
+Cooling tower fill media and drift eliminators are manufactured in-house at our
+Ambernath facility under our proprietary fibre-reinforced PVC moulding process.
+
+Pump casings and impellers for the chilled-water and condenser-water circuits
+are fabricated in-house at our Ambernath works.
+
+Control panels and motor control centres are assembled in-house under our
+ISO 9001:2015 certified quality management system.
+
+─────────────────────────────────────────────────────────────────
+4. SCHEDULE
+─────────────────────────────────────────────────────────────────
+Quoted lead time: 20 weeks from accepted submittal and release of purchase order.
+Delivery schedule is subject to confirmation of building structure readiness at
+Basement Level B2 and completion of the mechanical plantroom slab.
+
+─────────────────────────────────────────────────────────────────
+5. DEVIATIONS FROM SPECIFICATION
+─────────────────────────────────────────────────────────────────
+None. This submittal is fully compliant with HLX-MEP-SPEC-HVAC-01 Rev 2.
+
+─────────────────────────────────────────────────────────────────
+6. QUALITY AND COMPLIANCE
+─────────────────────────────────────────────────────────────────
+  • Factory acceptance testing (FAT) will be conducted at Bharat Climate Systems
+    works in Ambernath. Client and consultant are invited to witness.
+  • All equipment carries BEE star rating labels as applicable.
+  • Third-party inspection by BVQI or equivalent, at client's cost.
+
+Submitted by:
+Priya Nair, Deputy General Manager – Projects
+Bharat Climate Systems Ltd.
+Email: projects@bharatclimate.invalid

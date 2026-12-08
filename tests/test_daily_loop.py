@@ -6,6 +6,8 @@ import sys
 import time
 from pathlib import Path
 
+_KILL_CODE = 1 if sys.platform == "win32" else -signal.SIGKILL
+
 import pytest
 
 from overseer.approvals import pending_approvals, resolve
@@ -44,7 +46,7 @@ def snapshot(mailbox_path):
 
 
 def run(temp_state, planner=fake_planner):
-    create_job(JOB_ID, seed=42)
+    create_job(JOB_ID, seed=42, load_scenario=True)
     run_job(JOB_ID, planner, fake_specialist, fake_embed, Mailbox(temp_state / "mail.db"))
 
 
@@ -139,7 +141,7 @@ def test_killed_runs_end_identical_to_an_unkilled_run(temp_state, monkeypatch):
             proc = start_worker(mail)
             time.sleep(rng.uniform(0.0, duration * 0.6))
             proc.kill()
-            kills += proc.wait(timeout=60) == -signal.SIGKILL
+            kills += proc.wait(timeout=60) == _KILL_CODE
         assert start_worker(mail).wait(timeout=60) == 0
         assert snapshot(mail) == reference, f"run {n} diverged"
     assert kills >= 10, f"only {kills} kills landed mid-run"

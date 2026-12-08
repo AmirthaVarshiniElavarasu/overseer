@@ -1,0 +1,72 @@
+COMMERCIAL QUOTATION
+Coretex Electrical Systems Pvt. Ltd.
+Plot C-21, TTC Industrial Area, Mahape, Navi Mumbai – 400 710, Maharashtra
+GST: 27AACCC8172M1ZT | PAN: AACCC8172M
+
+Quote Reference  : CES/HLX/Q-2026/0089
+Date: 19 October 2026
+Quote Validity   : 45 days from date of quotation
+Submitted to     : Project Helix Procurement Team, Pune
+
+─────────────────────────────────────────────────────────────────
+1. SCOPE OF SUPPLY AND INSTALLATION
+─────────────────────────────────────────────────────────────────
+Coretex Electrical Systems Pvt. Ltd. submits this quotation for the design,
+supply, installation, testing, and commissioning of LT electrical works for
+Project Helix, 500-bed Tertiary Care Hospital, Pune, covering package
+HLX-ELEC-LT-01 as per tender document revision 3.
+
+Package covers:
+  • LT main switchboard (LTSB) – 2 × 4000 A main incomers, bus-coupler,
+    outgoing feeders to all sub-distribution boards
+  • 24 sub-distribution boards (SDBs) across all floors and blocks
+  • 1650 kVA dry-type step-down transformers (11 kV / 433 V), two units
+  • Cable supply and laying: HT cables (3-core 185 mm² XLPE) and LT cables
+    (various sizes, total estimated 42 km)
+  • Earthing system (copper earth ring, test pits, earth electrodes)
+  • Lightning protection system (early streamer emission type)
+  • Emergency lighting and exit signage throughout
+
+─────────────────────────────────────────────────────────────────
+2. COMMERCIAL TERMS
+─────────────────────────────────────────────────────────────────
+Total contract value: INR 14,80,00,000 including all materials and labour
+
+Payment: 30% advance against bank guarantee, 60% against monthly running bills,
+10% on issue of practical completion certificate.
+
+Prices are subject to revision if copper prices move by more than 8% between
+the date of this quotation and the date of purchase order placement.
+
+─────────────────────────────────────────────────────────────────
+3. DELIVERY AND PROGRAMME
+─────────────────────────────────────────────────────────────────
+Delivery date: 1 April 2027 for switchboards and transformers to site.
+
+Cable supply to commence on 15 January 2027 in coordination with civil works
+programme. Full installation and testing to be complete by 15 May 2027.
+
+─────────────────────────────────────────────────────────────────
+4. SUB-COMPONENTS AND SUPPLY CHAIN
+─────────────────────────────────────────────────────────────────
+Cable sheathing and anti-corrosion coatings sourced from National-Coatings,
+our preferred material supplier for cable-protection systems.
+
+Switchboard busbars are fabricated in-house at our Mahape facility.
+Transformers are sourced from our associate company, Coretex Power Pvt. Ltd.
+
+─────────────────────────────────────────────────────────────────
+5. DEVIATIONS
+─────────────────────────────────────────────────────────────────
+None. This quotation is fully compliant with HLX-ELEC-SPEC-LT-03.
+
+─────────────────────────────────────────────────────────────────
+6. NOTES
+─────────────────────────────────────────────────────────────────
+  • All LV switchboards carry CPRI type-test certificates for 50 kA for 1 s.
+  • Third-party inspection by BVQI or TUV SUD at milestone stages.
+
+Authorised signatory:
+Meera Saxena, Vice President – Commercial
+Coretex Electrical Systems Pvt. Ltd.
+Email: commercial@coretexelec.invalid

@@ -12,3 +12,13 @@ demo_cache/*.tmp
 Docs/
 web_runner.log
 mcp_runner.log
+
+# local secrets
+.env
+
+# files uploaded through the web app or written by tests; keep only the curated sample
+data/uploads/*
+!data/uploads/job-p8/
+
+# real inboxes for the SMTP demo: local only, used when OVERSEER_SMTP_HOST is set
+data/vendors.local.json

@@ -23,7 +23,7 @@ KEYS = {"answer", "status", "confidence", "needs_human", "sources", "next_action
 @pytest.fixture
 def job(temp_state, monkeypatch):
     monkeypatch.setenv("OVERSEER_MAILBOX", str(temp_state / "m.db"))
-    create_job("job-m", seed=42)
+    create_job("job-m", seed=42, load_scenario=True)
     run_job("job-m", fake_planner, fake_specialist, fake_embed, Mailbox(temp_state / "m.db"))
     return "job-m"
 
@@ -31,7 +31,7 @@ def job(temp_state, monkeypatch):
 def test_there_are_exactly_four_tools_and_none_decides():
     names = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
     assert names == TOOLS
-    source = (ROOT / "overseer" / "mcp_server.py").read_text()
+    source = (ROOT / "overseer" / "mcp_server.py").read_text(encoding="utf-8")
     assert not re.search(r"\bresolve\b|\bwithdraw\b|\bdispatch_pending\b|\binsert_action\b", source)
 
 
@@ -52,7 +52,7 @@ def test_pending_approvals_and_explain(job):
     assert KEYS <= set(why) and why["status"] == "needs_approval"
     assert why["evidence"] and all(f["source_text"] for f in why["evidence"])
     assert why["unverified_planner_reason"] == "test"
-    assert why["sources"] == ["quote_E_genset.pdf"]
+    assert why["sources"] == ["quote_E_electrical.txt"]
 
 
 @pytest.mark.parametrize("bad", ["", "abc", "%", "zzzzzzzz"])
@@ -93,4 +93,7 @@ def test_a_real_mcp_client_can_start_and_follow_a_job(temp_state):
     assert again["status"] == "flag" and "already running" in again["answer"]
     assert "day" in status
     # stop the runner it started: this test is about the interface
-    os.kill(started["process_id"], 9)
+    try:
+        os.kill(started["process_id"], 9)
+    except OSError:
+        pass    # already finished; Windows reports that as access denied
